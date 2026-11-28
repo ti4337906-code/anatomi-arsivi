@@ -190,12 +190,10 @@
   let examTotal = 20;
   let examDurationSec = 30;
   let examSound = true;
-  let examAutoNext = false;
+  let examAutoNext = true;
   let examTimerId = null;
-  let examAutoTimerId = null;
   let examStartedAt = 0;
   let examDeadline = 0;
-  let examTickWarned = false;
   let examResults = [];
   let audioCtx = null;
 
@@ -973,11 +971,6 @@
       } else {
         rateRowEl.classList.add("hidden");
         recordExamResult(c, !!recordedOk, timedOut, typed, elapsedSec);
-        if (examAutoNext) {
-          examAutoTimerId = setTimeout(() => {
-            if (examActive) nextCard();
-          }, 4000);
-        }
       }
     } else {
       rateRowEl.classList.remove("hidden");
@@ -1175,7 +1168,7 @@
   let examResultModal = null;
   let examSelfGradeRow = null;
 
-  function playBell(kind) {
+  function playBell() {
     if (!examSound) return;
     try {
       const AC = window.AudioContext || window.webkitAudioContext;
@@ -1184,35 +1177,26 @@
       if (audioCtx.state === "suspended") audioCtx.resume();
       const now = audioCtx.currentTime;
 
-      const strike = (freq, startAt, dur, gainPeak) => {
+      // Single classic faculty desk/lab bell (brass partials + clean natural decay)
+      const partials = [
+        [987.77, 0.34, 1.45],
+        [1975.5, 0.22, 1.15],
+        [2793.8, 0.14, 0.75],
+        [3729.3, 0.08, 0.45],
+        [4698.6, 0.05, 0.25]
+      ];
+      for (const [freq, peak, dur] of partials) {
         const osc = audioCtx.createOscillator();
         const g = audioCtx.createGain();
-        osc.type = kind === "tick" ? "sine" : "triangle";
-        osc.frequency.setValueAtTime(freq, startAt);
-        g.gain.setValueAtTime(0.0001, startAt);
-        g.gain.exponentialRampToValueAtTime(gainPeak, startAt + 0.015);
-        g.gain.exponentialRampToValueAtTime(0.0001, startAt + dur);
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, now);
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.linearRampToValueAtTime(peak, now + 0.006);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
         osc.connect(g);
         g.connect(audioCtx.destination);
-        osc.start(startAt);
-        osc.stop(startAt + dur + 0.02);
-      };
-
-      if (kind === "tick") {
-        strike(880, now, 0.12, 0.14);
-      } else if (kind === "start") {
-        strike(1046.5, now, 0.45, 0.25);
-        strike(1568, now + 0.06, 0.45, 0.18);
-      } else if (kind === "finish") {
-        strike(784, now, 0.3, 0.22);
-        strike(1046.5, now + 0.14, 0.3, 0.22);
-        strike(1568, now + 0.28, 0.65, 0.26);
-      } else {
-        // Crisp practical exam double bell ring!
-        strike(1318.5, now, 0.55, 0.32);
-        strike(1975.5, now, 0.55, 0.18);
-        strike(1318.5, now + 0.22, 0.65, 0.32);
-        strike(1975.5, now + 0.22, 0.65, 0.18);
+        osc.start(now);
+        osc.stop(now + dur + 0.03);
       }
     } catch (e) {}
   }
@@ -1258,7 +1242,7 @@
           </div>
           <div class="info-dialog-body">
             <p style="margin:0; color:var(--muted); font-size:13px;">
-              Gerçek anatomi pratik zilli sınavı gibi: süre boyunca kart başlığı gizlenir, ipucu kapalıdır ve süre dolunca zil çalar.
+              Gerçek fakülte zilli pratik sınavı gibi: süre boyunca kart başlığı ve ipucu gizlenir; 00:00 olunca tek bir zil çalar ve otomatik olarak sonraki istasyona geçilir.
             </p>
             <label style="display:flex; flex-direction:column; gap:5px; font-size:13px; font-weight:600;">
               Soru (İstasyon) Sayısı
@@ -1281,11 +1265,11 @@
             </label>
             <label class="switch-lbl" style="font-size:13px;">
               <input type="checkbox" id="examSoundChk" checked>
-              <span>🔔 Zil sesi ve son 5 sn uyarısı açık</span>
+              <span>🔔 Fakülte zil sesi açık (süre bitince tek zil)</span>
             </label>
             <label class="switch-lbl" style="font-size:13px;">
-              <input type="checkbox" id="examAutoChk">
-              <span>Cevap gösterildikten 4 sn sonra otomatik sonraki istasyona geç</span>
+              <input type="checkbox" id="examAutoChk" checked>
+              <span>⏭️ Süre dolunca otomatik sonraki istasyona geç</span>
             </label>
             <button type="button" class="primary" id="examStartBtn" style="min-height:48px;">🔔 Zilli Sınavı Başlat</button>
           </div>
@@ -1352,7 +1336,6 @@
 
   function stopStationTimers() {
     if (examTimerId) { clearInterval(examTimerId); examTimerId = null; }
-    if (examAutoTimerId) { clearTimeout(examAutoTimerId); examAutoTimerId = null; }
   }
 
   function updateExamHud() {
@@ -1368,7 +1351,6 @@
     updateExamHud();
     examStartedAt = Date.now();
     examDeadline = examStartedAt + examDurationSec * 1000;
-    examTickWarned = false;
 
     const badge = $("examTimerBadge");
     const bar = $("examBarFill");
@@ -1386,10 +1368,6 @@
       if (remSec <= 5) {
         badge.classList.add("danger");
         bar.style.backgroundColor = "var(--red)";
-        if (!examTickWarned && remSec > 0) {
-          examTickWarned = true;
-          playBell("tick");
-        }
       } else if (remSec <= 10) {
         badge.classList.add("warn");
         bar.style.backgroundColor = "var(--yellow)";
@@ -1399,8 +1377,23 @@
 
       if (remMs <= 0) {
         stopStationTimers();
-        playBell("bell");
-        checkAnswer(false, true);
+        playBell();
+        if (examAutoNext) {
+          const c = queue[idx];
+          const typed = ansInput ? ansInput.value.trim() : "";
+          const isOk = prefs.typingMode && typed ? matchesLatin(typed, c.la) : false;
+          if (isOk) {
+            sessionOk++;
+            Mem.recordCheck(c.id, true);
+          } else {
+            sessionBad++;
+            Mem.recordCheck(c.id, false);
+          }
+          recordExamResult(c, isOk, !isOk, typed, examDurationSec);
+          nextCard();
+        } else {
+          checkAnswer(false, true);
+        }
       }
     };
 
@@ -1465,15 +1458,15 @@
     idx = 0;
     examHudEl.classList.remove("hidden");
     if (examBtn) examBtn.classList.add("pill-active");
-    playBell("start");
+    playBell();
     renderCard();
   }
 
-  function finishExam() {
+  function finishExam(ringBell = false) {
     stopStationTimers();
     hideExamSelfGrade();
     examActive = false;
-    playBell("finish");
+    if (ringBell) playBell();
 
     const answered = examResults.length;
     const okC = examResults.filter(r => r.ok).length;

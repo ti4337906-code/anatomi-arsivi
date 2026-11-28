@@ -308,7 +308,7 @@
             </div>
             <div class="guide-sec">
               <h4>6. 🔔 Zilli Sınav Modu (30 sn) &amp; Kopyasız Başlık</h4>
-              <p>Çalışma sırasında kartın anatomik başlığı cevabı açmadan önce gizlenir (sadece bölüm adı görünür); böylece kartın adı cevabı ele vermez. <strong>🔔 Zilli Sınav</strong> butonuna bastığınızda her istasyon için <strong>30 saniyelik</strong> geri sayım başlar, süre bitince zil çalar (ses açıp kapatılabilir) ve sınav sonunda yanlışlarınızı özet karnede tekrar çalışabilirsiniz.</p>
+              <p>Çalışma sırasında kartın anatomik başlığı cevabı açmadan önce gizlenir (sadece bölüm adı görünür); böylece kartın adı cevabı ele vermez. <strong>🔔 Zilli Sınav</strong> başlatıldığında her istasyon için <strong>30 saniyelik</strong> geri sayım başlar; süre dolunca tek bir fakülte zili çalarak otomatik olarak bir sonraki istasyona geçer ve sınav bitiminde karne üzerinden tüm yanlış/boş istasyonları tekrar çalışabilirsiniz.</p>
             </div>
           </div>
         </div>
