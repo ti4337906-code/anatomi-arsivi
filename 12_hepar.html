@@ -8,6 +8,8 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0d1117">
 <title>12 Hepar — Anatomi Image Occlusion</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon.svg">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -21,10 +23,13 @@
       <div class="seg-toggle" title="İstediğiniz zaman yazma modunu seçin">
         <button type="button" class="seg-btn active" id="writeModeBtn">Yazarak</button>
         <button type="button" class="seg-btn fast" id="fastModeBtn">Yazmasız</button>
+        <button type="button" class="seg-btn explore" id="exploreModeBtn">🧭 Atlas</button>
       </div>
       <div class="menu-wrap">
         <button type="button" class="menu-btn" id="menuBtn" aria-label="Menü" title="Araçlar ve Ayarlar">⚙️</button>
         <div class="menu-popover hidden" id="menuPopover">
+          <button type="button" class="menu-item" id="spotGameBtn">🎯 Görselde Bul (Pin Oyunu)</button>
+          <button type="button" class="menu-item" id="addCustomPinBtn">➕ Bu Görsele Kendi Etiketini Ekle</button>
           <button type="button" class="menu-item" id="syncBtn">🔗 Hafıza &amp; Sync Linki</button>
           <button type="button" class="menu-item" id="guideBtn">❓ Kullanım Rehberi</button>
           <label class="switch-lbl menu-switch">
@@ -40,6 +45,9 @@
   <div class="controls-bar">
     <select id="typeFilter" aria-label="Kart Türü">
       <option value="panel">Görseller / Atlas (El Yazısı Hariç)</option>
+      <option value="kadavra">🔬 Sadece Kadavra (Diseksiyon)</option>
+      <option value="atlas_schema">📐 Sadece Atlas / Şema</option>
+      <option value="radyoloji">🩻 Radyoloji (MRI / CT)</option>
       <option value="highyield">★ En Önemliler (Çok Çıkanlar)</option>
       <option value="top">★ Süper Çok Çıkanlar (6+ Yıldız)</option>
       <option value="due">🧠 Bugün Tekrar (Hafıza Kuyruğu)</option>
@@ -81,6 +89,7 @@
           <div class="io-zoom-canvas" id="ioZoomCanvas">
             <div class="io-wrap" id="ioWrap">
               <img id="cardImg" src="" alt="Anatomi Görseli">
+              <canvas class="draw-canvas" id="drawCanvas"></canvas>
               <div class="io-layer" id="svgLayer"></div>
             </div>
           </div>
@@ -90,6 +99,7 @@
         <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
           <button type="button" class="sm" id="hideOthersBtn" title="Diğer sarı kutuları gizle">Sadece Hedef</button>
           <button type="button" class="sm" id="peekBtn" title="Basılı tutup kutunun altındaki yapıyı gör">👁️ Altını Gör</button>
+          <button type="button" class="sm" id="drawToggleBtn" title="Kalem / İşaretleme Modu">✏️ Çiz</button>
         </div>
         <div class="zoom-toolbar">
           <button type="button" id="zoomOutBtn" aria-label="Uzaklaştır">−</button>

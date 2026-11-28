@@ -8,6 +8,8 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0d1117">
 <title>Anatomi Atlas &amp; Notlar — Mobil &amp; Tablet Uyumlu Image Occlusion</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon.svg">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -375,6 +377,37 @@
     return safe.replace(re, '<span class="search-hl">$1</span>');
   }
 
+  const SYN_ALIAS = [
+    ["a.", "arteria"], ["aa.", "arteriae"], ["v.", "vena"], ["vv.", "venae"],
+    ["n.", "nervus"], ["nn.", "nervi"], ["m.", "musculus"], ["mm.", "musculi"],
+    ["lig.", "ligamentum"], ["r.", "ramus"],
+    ["mitral", "valva mitralis", "valva atrioventricularis sinistra"],
+    ["trikuspid", "valva tricuspidalis", "valva atrioventricularis dextra"],
+    ["ostaki", "tuba auditiva", "tuba pharyngotympanica"],
+    ["koledok", "ductus choledochus"],
+    ["gastroepiploica", "gastroomentalis"],
+    ["adrenal", "glandula suprarenalis", "suprarenal"],
+    ["safra kesesi", "vesica biliaris", "vesica fellea"]
+  ];
+
+  function expandQueryVariants(q) {
+    const out = new Set([q]);
+    const expandedAbbr = q
+      .replace(/\ba\.\s*/g, "arteria ").replace(/\baa\.\s*/g, "arteriae ")
+      .replace(/\bv\.\s*/g, "vena ").replace(/\bvv\.\s*/g, "venae ")
+      .replace(/\bn\.\s*/g, "nervus ").replace(/\bnn\.\s*/g, "nervi ")
+      .replace(/\bm\.\s*/g, "musculus ").replace(/\bmm\.\s*/g, "musculi ")
+      .replace(/\blig\.\s*/g, "ligamentum ").replace(/\br\.\s*/g, "ramus ")
+      .replace(/\s+/g, " ").trim();
+    if (expandedAbbr) out.add(expandedAbbr);
+    for (const grp of SYN_ALIAS) {
+      if (grp.some(term => expandedAbbr.includes(term) || q.includes(term))) {
+        grp.forEach(term => out.add(term));
+      }
+    }
+    return Array.from(out);
+  }
+
   function runHomeSearch(resetLimit = true) {
     if (resetLimit) searchLimit = 40;
     const rawQ = searchInp.value.trim();
@@ -389,7 +422,7 @@
     }
 
     const scope = scopeSel.value;
-    const words = q.split(" ").filter(Boolean);
+    const variants = expandQueryVariants(q);
     const hits = [];
 
     for (const c of cards) {
@@ -399,17 +432,22 @@
       const nNo = normSearch(c.no);
       const nClin = normSearch(noteLookup(c.la));
       const haystack = `${nLa} ${nTi} ${nNo} ${nClin}`;
-      if (!words.every(w => haystack.includes(w))) continue;
 
-      let score = 0;
-      if (nLa === q) score = 1200;
-      else if (nLa.startsWith(q)) score = 900;
-      else if (nLa.includes(q)) score = 600;
-      else if (words.every(w => nLa.includes(w))) score = 450;
-      else score = 180;
-      if (c.k === "p") score += 40;
-      if ((c.st || 0) >= 1) score += 30;
-      hits.push({ c, score });
+      let bestScore = 0;
+      for (const v of variants) {
+        const words = v.split(" ").filter(Boolean);
+        if (!words.every(w => haystack.includes(w))) continue;
+        let sc = 180;
+        if (nLa === v) sc = 1200;
+        else if (nLa.startsWith(v)) sc = 900;
+        else if (nLa.includes(v)) sc = 600;
+        else if (words.every(w => nLa.includes(w))) sc = 450;
+        if (sc > bestScore) bestScore = sc;
+      }
+      if (!bestScore) continue;
+      if (c.k === "p") bestScore += 40;
+      if ((c.st || 0) >= 1) bestScore += 30;
+      hits.push({ c, score: bestScore });
     }
 
     hits.sort((a, b) => b.score - a.score);

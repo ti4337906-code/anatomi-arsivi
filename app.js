@@ -35,14 +35,32 @@
   let prefs = {
     typingMode: true,
     autoFocus: !isTouchDevice,
-    hideOthers: false
+    hideOthers: false,
+    exploreMode: false
   };
   try {
     const saved = JSON.parse(localStorage.getItem(PREFS_KEY) || "{}");
     if (typeof saved.typingMode === "boolean") prefs.typingMode = saved.typingMode;
     if (typeof saved.autoFocus === "boolean") prefs.autoFocus = saved.autoFocus;
     if (typeof saved.hideOthers === "boolean") prefs.hideOthers = saved.hideOthers;
+    if (typeof saved.exploreMode === "boolean") prefs.exploreMode = saved.exploreMode;
   } catch (e) {}
+
+  const CUSTOM_PINS_KEY = "anat_io_custom_v1";
+  const DRAW_STORE_KEY = "anat_io_draw_v1";
+
+  function loadCustomPins() {
+    try {
+      const list = JSON.parse(localStorage.getItem(CUSTOM_PINS_KEY) || "[]");
+      return Array.isArray(list) ? list : [];
+    } catch (e) {
+      return [];
+    }
+  }
+  const customPins = loadCustomPins();
+  if (customPins.length) {
+    for (const cp of customPins) ALL_RAW.push(cp);
+  }
 
   const CLINICAL_NOTES = window.ANATOMI_CLINICAL_NOTES || {};
   function getClinicalNote(la) {
@@ -113,18 +131,97 @@
       .replace(/"/g, "&quot;");
   }
 
+  const ANAT_SYNONYMS = [
+    ["valva atrioventricularis dextra", "valva tricuspidalis", "trikuspid kapak"],
+    ["valva atrioventricularis sinistra", "valva mitralis", "mitral kapak"],
+    ["tuba auditiva", "tuba pharyngotympanica", "ostaki borusu", "eustachian tube"],
+    ["ductus choledochus", "koledok", "ductus biliaris"],
+    ["arteria gastroomentalis", "arteria gastroepiploica"],
+    ["arteria gastroomentalis dextra", "arteria gastroepiploica dextra"],
+    ["arteria gastroomentalis sinistra", "arteria gastroepiploica sinistra"],
+    ["vesica biliaris", "vesica fellea"],
+    ["glandula suprarenalis", "adrenal bez"],
+    ["valva trunci pulmonalis", "valva pulmonalis"],
+    ["plica vocalis", "gercek ses teli", "ligamentum vocale"],
+    ["ductus submandibularis", "wharton kanali"],
+    ["ductus parotideus", "stenon kanali", "stensen kanali"],
+    ["ductus pancreaticus", "wirsung kanali"]
+  ];
+
+  function expandAbbr(s) {
+    return norm(s)
+      .replace(/\baa\.\s*/g, "arteriae ")
+      .replace(/\ba\.\s*/g, "arteria ")
+      .replace(/\bvv\.\s*/g, "venae ")
+      .replace(/\bv\.\s*/g, "vena ")
+      .replace(/\bnn\.\s*/g, "nervi ")
+      .replace(/\bn\.\s*/g, "nervus ")
+      .replace(/\bmm\.\s*/g, "musculi ")
+      .replace(/\bm\.\s*/g, "musculus ")
+      .replace(/\bligg\.\s*/g, "ligamenta ")
+      .replace(/\blig\.\s*/g, "ligamentum ")
+      .replace(/\brr\.\s*/g, "rami ")
+      .replace(/\br\.\s*/g, "ramus ")
+      .replace(/\bgland\.\s*/g, "glandula ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
   function matchesLatin(typed, target) {
-    const nt = norm(typed);
+    const nt = expandAbbr(typed);
     if (!nt) return false;
     const nl = norm(target);
-    if (nt === nl) return true;
+    if (nt === nl || expandAbbr(nl) === nt) return true;
     if (nl.includes("(")) {
-      const stripped = norm(nl.replace(/\([^)]*\)/g, " "));
+      const stripped = expandAbbr(nl.replace(/\([^)]*\)/g, " "));
       if (stripped && nt === stripped) return true;
       const m = nl.match(/\(([^)]+)\)/);
-      if (m && norm(m[1]) === nt) return true;
+      if (m && expandAbbr(m[1]) === nt) return true;
+    }
+    const nlExp = expandAbbr(nl);
+    for (const grp of ANAT_SYNONYMS) {
+      if (grp.includes(nlExp) && grp.includes(nt)) return true;
     }
     return false;
+  }
+
+  function getModality(c) {
+    if (!c) return "atlas";
+    if (c.k === "n") return "note";
+    const ti = (c.ti || "").toLowerCase();
+    if (/\b(mri|radiograph|ct\b|angiograph|tomograph|echocardi)/.test(ti)) return "radyoloji";
+    const boxes = c.boxes || [];
+    const smallCnt = boxes.filter(b => (b[2] - b[0]) < 48 && (b[3] - b[1]) < 42).length;
+    if (ti.includes("dissect") || ti.includes("kadavra") || (boxes.length > 0 && smallCnt / boxes.length < 0.35)) {
+      return "kadavra";
+    }
+    return "atlas";
+  }
+
+  function modalityLabel(mod) {
+    if (mod === "note") return "El Yazısı Not";
+    if (mod === "radyoloji") return "🩻 Radyoloji (MRI/CT)";
+    if (mod === "kadavra") return "🔬 Kadavra (Diseksiyon)";
+    return "📐 Atlas / Şema";
+  }
+
+  function speakLatin(text) {
+    try {
+      if (!("speechSynthesis" in window)) return;
+      const expanded = expandAbbr((text || "").replace(/\([^)]*\)/g, " "));
+      if (!expanded) return;
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(expanded);
+      const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
+      const pick =
+        voices.find(v => /^it/i.test(v.lang)) ||
+        voices.find(v => /^es/i.test(v.lang)) ||
+        voices.find(v => /^en/i.test(v.lang));
+      if (pick) u.voice = pick;
+      u.lang = pick ? pick.lang : "en-US";
+      u.rate = 0.85;
+      window.speechSynthesis.speak(u);
+    } catch (e) {}
   }
 
   function charDiff(typed, target) {
@@ -164,9 +261,46 @@
   }
 
   const CARDS_BY_IM = new Map();
-  for (const c of ALL_RAW) {
+  const CARDS_BY_LA = new Map();
+  function indexCardInMaps(c) {
     if (!CARDS_BY_IM.has(c.im)) CARDS_BY_IM.set(c.im, []);
     CARDS_BY_IM.get(c.im).push(c);
+    const key = expandAbbr((c.la || "").replace(/\([^)]*\)/g, " "));
+    if (key) {
+      if (!CARDS_BY_LA.has(key)) CARDS_BY_LA.set(key, []);
+      CARDS_BY_LA.get(key).push(c);
+    }
+  }
+  for (const c of ALL_RAW) indexCardInMaps(c);
+
+  function findOtherAngles(card) {
+    if (!card) return [];
+    const key = expandAbbr((card.la || "").replace(/\([^)]*\)/g, " "));
+    const matches = CARDS_BY_LA.get(key) || [];
+    const seenIm = new Set([card.im]);
+    const out = [];
+    for (const m of matches) {
+      if (seenIm.has(m.im)) continue;
+      seenIm.add(m.im);
+      out.push(m);
+      if (out.length >= 12) break;
+    }
+    return out;
+  }
+
+  function findRelatedTermsInNote(clinText, currentLa) {
+    if (!clinText) return [];
+    const curKey = expandAbbr((currentLa || "").replace(/\([^)]*\)/g, " "));
+    const low = expandAbbr(clinText);
+    const hits = [];
+    for (const [k, list] of CARDS_BY_LA.entries()) {
+      if (!k || k === curKey || k.length < 7) continue;
+      if (low.includes(k)) {
+        hits.push({ term: list[0].la, card: list[0] });
+        if (hits.length >= 6) break;
+      }
+    }
+    return hits;
   }
 
   const SECTION_MAP = Object.fromEntries(SECTIONS.map(s => [s.slug, s.title]));
@@ -184,6 +318,16 @@
   let isShuffled = false;
   let listLimit = 80;
   let isFullscreen = false;
+
+  // Drawing & Interactive Spot Game & Custom Pin state
+  let drawMode = false;
+  let drawColor = "#ff4d4f";
+  let drawStrokesCache = null;
+  let spotGameActive = false;
+  let spotTargets = [];
+  let spotIdx = 0;
+  let spotOk = 0;
+  let spotBad = 0;
 
   // Zilli Sinav (30s Bell Exam) state
   let examActive = false;
@@ -208,7 +352,12 @@
   const resetBtn = $("resetBtn");
   const writeModeBtn = $("writeModeBtn");
   const fastModeBtn = $("fastModeBtn");
+  const exploreModeBtn = $("exploreModeBtn");
   const autoFocusChk = $("autoFocusChk");
+  const drawCanvas = $("drawCanvas");
+  const drawToggleBtn = $("drawToggleBtn");
+  const spotGameBtn = $("spotGameBtn");
+  const addCustomPinBtn = $("addCustomPinBtn");
 
   const counterBtn = $("counterBtn");
   const scoreText = $("scoreText");
@@ -333,6 +482,9 @@
       if (f === "highyield") return (c.st || 0) >= 1;
       if (f === "top") return (c.st || 0) >= 6;
       if (f === "due") return Mem.isDue(c.id, now);
+      if (f === "kadavra") return getModality(c) === "kadavra";
+      if (f === "atlas_schema") return getModality(c) === "atlas";
+      if (f === "radyoloji") return getModality(c) === "radyoloji";
       return true;
     });
 
@@ -394,16 +546,32 @@
   }
 
   function syncWritingModeUI() {
-    const isTyping = prefs.typingMode;
-    if (writeModeBtn) writeModeBtn.classList.toggle("active", isTyping);
-    if (fastModeBtn) fastModeBtn.classList.toggle("active", !isTyping);
+    const isExplore = !!prefs.exploreMode && !examActive;
+    const isTyping = !!prefs.typingMode && !isExplore;
+    if (writeModeBtn) writeModeBtn.classList.toggle("active", !isExplore && !!prefs.typingMode);
+    if (fastModeBtn) fastModeBtn.classList.toggle("active", !isExplore && !prefs.typingMode);
+    if (exploreModeBtn) exploreModeBtn.classList.toggle("active", isExplore);
     if (autoFocusChk) autoFocusChk.checked = !!prefs.autoFocus;
 
     if (checkBtn) {
       checkBtn.textContent = examActive ? "Kaydet & Geç →" : "Kontrol Et";
     }
 
-    if (!revealed && queue.length) {
+    const inspectBox = $("atlasInspectBox");
+    if (inspectBox) inspectBox.classList.toggle("hidden", !isExplore || !queue.length || spotGameActive);
+
+    if (spotGameActive) {
+      typeForm.classList.add("hidden");
+      quickRevealWrap.classList.add("hidden");
+      resultBox.classList.add("hidden");
+      return;
+    }
+
+    if (isExplore && queue.length) {
+      typeForm.classList.add("hidden");
+      quickRevealWrap.classList.add("hidden");
+      resultBox.classList.add("hidden");
+    } else if (!revealed && queue.length) {
       if (examActive) {
         typeForm.classList.toggle("hidden", !isTyping);
         quickRevealWrap.classList.add("hidden");
@@ -601,7 +769,10 @@
     }
   }
 
-  window.addEventListener("resize", fitActiveWraps);
+  window.addEventListener("resize", () => {
+    fitActiveWraps();
+    if (queue[idx]) renderDrawCanvas(queue[idx].im);
+  });
 
   function buildSvg(card, isBack) {
     const [w, h] = card.sz;
@@ -681,6 +852,44 @@
         + `</g>`;
     }
 
+    function renderPinOverlay(i, isActivePin) {
+      const ob = obbs && obbs[i];
+      const [bx, by, bw, bh] = padBox(boxes[i]);
+      const cx = ob ? ob[0] : bx + bw / 2;
+      const cy = ob ? ob[1] : by + bh / 2;
+      const r = Math.max(10, Math.min(16, Math.round(Math.min(w, h) * 0.022)));
+      const stroke = isActivePin ? "#2ea043" : "#58a6ff";
+      const fill = isActivePin ? "#2ea043" : "#1f6feb";
+      const frame = ob
+        ? `<rect x="${(-ob[2] / 2).toFixed(1)}" y="${(-ob[3] / 2).toFixed(1)}" width="${ob[2]}" height="${ob[3]}" rx="7" ry="7" transform="translate(${ob[0]} ${ob[1]}) rotate(${ob[4]})" fill="${fill}" fill-opacity="${isActivePin ? "0.14" : "0.04"}" stroke="${stroke}" stroke-width="${isActivePin ? "2.5" : "1.2"}" stroke-dasharray="${isActivePin ? "none" : "4 3"}" vector-effect="non-scaling-stroke"/>`
+        : `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="4" fill="${fill}" fill-opacity="${isActivePin ? "0.14" : "0.04"}" stroke="${stroke}" stroke-width="${isActivePin ? "2.5" : "1.2"}" stroke-dasharray="${isActivePin ? "none" : "4 3"}" vector-effect="non-scaling-stroke"/>`;
+      // Pin badge anchored slightly near top-left edge so underlying label remains readable
+      const px = ob ? Math.max(r + 2, cx - ob[2] * 0.35) : Math.max(r + 2, bx);
+      const py = ob ? Math.max(r + 2, cy - ob[3] * 0.35) : Math.max(r + 2, by);
+      const fs = Math.round(r * 1.05);
+      return `<g class="io-box-hit" data-box-idx="${i}">`
+        + frame
+        + `<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="${r}" fill="${fill}" fill-opacity="0.92" stroke="#ffffff" stroke-width="1.5" vector-effect="non-scaling-stroke"/>`
+        + `<text x="${px.toFixed(1)}" y="${(py + fs * 0.35).toFixed(1)}" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-weight="800" font-size="${fs}" fill="#ffffff">${i + 1}</text>`
+        + `</g>`;
+    }
+
+    if (spotGameActive && !examActive) {
+      const doneSet = new Set(spotTargets.slice(0, spotIdx).map(x => x.tidx || 0));
+      boxes.forEach((b, i) => {
+        s += renderBoxRect(i, doneSet.has(i) ? "reveal" : "other");
+      });
+      return s + "</svg>";
+    }
+
+    if (prefs.exploreMode && !examActive) {
+      boxes.forEach((b, i) => {
+        if (i !== t) s += renderPinOverlay(i, false);
+      });
+      if (boxes[t]) s += renderPinOverlay(t, true);
+      return s + "</svg>";
+    }
+
     if (!isBack) {
       if (!prefs.hideOthers) {
         boxes.forEach((b, i) => {
@@ -696,9 +905,13 @@
 
   function handleBoxTap(boxIdx) {
     if (!queue.length) return;
+    if (spotGameActive && !examActive) {
+      handleSpotTap(boxIdx);
+      return;
+    }
     const curr = queue[idx];
     if (curr.k === "p" && boxIdx === (curr.tidx || 0)) {
-      if (!revealed && !prefs.typingMode) {
+      if (!revealed && !prefs.typingMode && !prefs.exploreMode) {
         checkAnswer(false);
       }
       return;
@@ -803,7 +1016,506 @@
     });
   }
 
+  // ---------- Dynamic Interactive Atlas, Drawing, Prefix Chips, Spot Game & Custom Pin UI ----------
+  let toolsInited = false;
+  let drawToolbar = null;
+  let atlasInspectBox = null;
+  let spotBanner = null;
+  let customPinOverlay = null;
+  let customPinModal = null;
+  let pendingCustomBox = null;
+
+  function loadDrawStore() {
+    if (drawStrokesCache) return drawStrokesCache;
+    try { drawStrokesCache = JSON.parse(localStorage.getItem(DRAW_STORE_KEY) || "{}"); } catch (e) { drawStrokesCache = {}; }
+    return drawStrokesCache;
+  }
+
+  function saveDrawStore() {
+    try { localStorage.setItem(DRAW_STORE_KEY, JSON.stringify(drawStrokesCache || {})); } catch (e) {}
+  }
+
+  function renderDrawCanvas(im) {
+    if (!drawCanvas || !ioWrap) return;
+    const w = Math.max(1, ioWrap.clientWidth || 300);
+    const h = Math.max(1, ioWrap.clientHeight || 300);
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    drawCanvas.width = Math.round(w * dpr);
+    drawCanvas.height = Math.round(h * dpr);
+    const ctx = drawCanvas.getContext("2d");
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    const store = loadDrawStore();
+    const strokes = im ? (store[im] || []) : [];
+    for (const st of strokes) {
+      if (!st.pts || st.pts.length < 2) continue;
+      ctx.strokeStyle = st.col || "#ff4d4f";
+      ctx.lineWidth = st.lw || 3;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      ctx.moveTo(st.pts[0][0] * w, st.pts[0][1] * h);
+      for (let i = 1; i < st.pts.length; i++) {
+        ctx.lineTo(st.pts[i][0] * w, st.pts[i][1] * h);
+      }
+      ctx.stroke();
+    }
+  }
+
+  function renderOtherAnglesHtml(card) {
+    const others = findOtherAngles(card);
+    if (!others.length) return "";
+    const pills = others.map(o => {
+      const m = getModality(o);
+      const tag = m === "kadavra" ? "Kadavra" : m === "radyoloji" ? "MRI/CT" : m === "note" ? "Not" : "Şema";
+      return `<button type="button" class="other-angle-btn" data-cid="${escHtml(o.id)}">`
+        + `<img loading="lazy" src="media/${escHtml(o.im)}" alt="">`
+        + `<span><strong>${tag}</strong> · S.${o.pg}</span>`
+        + `</button>`;
+    }).join("");
+    return `<div class="other-angles-head">🖼️ Bu Yapının Diğer Görselleri (${others.length})</div><div class="other-angles-strip">${pills}</div>`;
+  }
+
+  function bindJumpChips(container) {
+    if (!container) return;
+    container.querySelectorAll("[data-cid]").forEach(btn => {
+      btn.onclick = () => {
+        const target = ALL_RAW.find(x => x.id === btn.dataset.cid);
+        if (target) jumpToCardObject(target);
+      };
+    });
+  }
+
+  function ensureAtlasAndToolsUI() {
+    if (toolsInited) return;
+    toolsInited = true;
+
+    // 1. Mobile Prefix Quick Chips inside #typeForm
+    if (typeForm && ansInput && !$("prefixBar")) {
+      const pb = document.createElement("div");
+      pb.id = "prefixBar";
+      pb.className = "prefix-bar";
+      const prefixes = ["a.", "v.", "n.", "m.", "r.", "lig.", "dextra", "sinistra"];
+      pb.innerHTML = prefixes.map(p => `<button type="button" class="prefix-chip" data-pfx="${p}">${p}</button>`).join("");
+      typeForm.insertBefore(pb, ansInput);
+      pb.querySelectorAll(".prefix-chip").forEach(btn => {
+        btn.addEventListener("pointerdown", e => e.preventDefault());
+        btn.onclick = () => {
+          const p = btn.dataset.pfx + " ";
+          const cur = ansInput.value;
+          const sep = cur && !cur.endsWith(" ") ? " " : "";
+          ansInput.value = cur + sep + p;
+          ansInput.focus();
+        };
+      });
+    }
+
+    // 2. Atlas Inspect Pane inside .control-pane
+    const ctrlPane = typeForm ? typeForm.parentNode : null;
+    if (ctrlPane && !$("atlasInspectBox")) {
+      atlasInspectBox = document.createElement("div");
+      atlasInspectBox.id = "atlasInspectBox";
+      atlasInspectBox.className = "atlas-inspect-box hidden";
+      atlasInspectBox.innerHTML = `
+        <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+          <span class="modality-badge" id="atlasModBadge"></span>
+          <span class="star-badge hidden" id="atlasStarBadge"></span>
+        </div>
+        <div class="atlas-head-row">
+          <div>
+            <div class="latin-reveal" id="atlasLa"></div>
+            <div class="notes-reveal" id="atlasNo" style="margin-top:2px;"></div>
+          </div>
+          <button type="button" class="speak-btn" id="atlasSpeakBtn" title="Latince Telaffuz Dinle">🔊 Dinle</button>
+        </div>
+        <div class="clinical-box hidden" id="atlasClinBox">
+          <div class="clinical-box-head">🏥 Klinik &amp; Teorik Sınav Notu</div>
+          <div id="atlasClinTxt"></div>
+          <div class="related-terms-row" id="atlasRelRow"></div>
+        </div>
+        <div class="other-angles-wrap hidden" id="atlasAnglesWrap"></div>
+        <div class="action-row" style="grid-template-columns:1fr 1fr;">
+          <button type="button" class="primary" id="atlasQuizThisBtn">✏️ Bu Kartı Test Et</button>
+          <button type="button" id="atlasSpotThisBtn">🎯 Görselde Bul</button>
+        </div>
+      `;
+      ctrlPane.insertBefore(atlasInspectBox, typeForm);
+      $("atlasSpeakBtn").onclick = () => { if (queue[idx]) speakLatin(queue[idx].la); };
+      $("atlasQuizThisBtn").onclick = () => {
+        prefs.exploreMode = false;
+        prefs.typingMode = true;
+        savePrefs();
+        renderCard();
+      };
+      $("atlasSpotThisBtn").onclick = () => startSpotGame();
+    }
+
+    // 3. Extra Speak + Related + Other Angles inside #resultBox
+    if (latinOut && !$("speakRevealBtn")) {
+      const sp = document.createElement("button");
+      sp.id = "speakRevealBtn";
+      sp.type = "button";
+      sp.className = "speak-btn";
+      sp.style.margin = "0 auto";
+      sp.textContent = "🔊 Telaffuz Dinle";
+      sp.onclick = () => { if (queue[idx]) speakLatin(queue[idx].la); };
+      latinOut.parentNode.insertBefore(sp, notesOut);
+    }
+    const clinOut = $("clinicalOut");
+    if (clinOut && !$("clinicalRelRow")) {
+      const rel = document.createElement("div");
+      rel.id = "clinicalRelRow";
+      rel.className = "related-terms-row";
+      clinOut.appendChild(rel);
+    }
+    if (resultBox && !$("resultAnglesWrap")) {
+      const aw = document.createElement("div");
+      aw.id = "resultAnglesWrap";
+      aw.className = "other-angles-wrap hidden";
+      const rateRow = resultBox.querySelector(".rate-row");
+      resultBox.insertBefore(aw, rateRow);
+    }
+
+    // 4. Draw Toolbar right below zoom-bar-inline
+    const zoomBar = document.querySelector(".zoom-bar-inline");
+    if (zoomBar && !$("drawToolbar")) {
+      drawToolbar = document.createElement("div");
+      drawToolbar.id = "drawToolbar";
+      drawToolbar.className = "draw-toolbar hidden";
+      drawToolbar.innerHTML = `
+        <div class="draw-colors">
+          <span style="font-size:12px; color:var(--muted);">Kalem:</span>
+          <button type="button" class="color-dot active" data-col="#ff4d4f" style="background:#ff4d4f;" aria-label="Kırmızı"></button>
+          <button type="button" class="color-dot" data-col="#f5cc47" style="background:#f5cc47;" aria-label="Sarı"></button>
+          <button type="button" class="color-dot" data-col="#58a6ff" style="background:#58a6ff;" aria-label="Mavi"></button>
+          <button type="button" class="color-dot" data-col="#ffffff" style="background:#ffffff;" aria-label="Beyaz"></button>
+        </div>
+        <div style="display:flex; gap:6px;">
+          <button type="button" class="sm" id="drawUndoBtn">↩ Geri</button>
+          <button type="button" class="sm bad" id="drawClearBtn">🗑️ Sil</button>
+          <button type="button" class="sm primary" id="drawDoneBtn">Bitti</button>
+        </div>
+      `;
+      zoomBar.parentNode.insertBefore(drawToolbar, zoomBar.nextSibling);
+
+      drawToolbar.querySelectorAll(".color-dot").forEach(dot => {
+        dot.onclick = () => {
+          drawColor = dot.dataset.col;
+          drawToolbar.querySelectorAll(".color-dot").forEach(d => d.classList.remove("active"));
+          dot.classList.add("active");
+        };
+      });
+      $("drawUndoBtn").onclick = () => {
+        const c = queue[idx];
+        if (!c) return;
+        const st = loadDrawStore();
+        if (st[c.im] && st[c.im].length) {
+          st[c.im].pop();
+          saveDrawStore();
+          renderDrawCanvas(c.im);
+        }
+      };
+      $("drawClearBtn").onclick = () => {
+        const c = queue[idx];
+        if (!c) return;
+        const st = loadDrawStore();
+        delete st[c.im];
+        saveDrawStore();
+        renderDrawCanvas(c.im);
+      };
+      $("drawDoneBtn").onclick = () => toggleDrawMode(false);
+    }
+
+    // 5. Draw Canvas Pointer Event Handlers (iOS Safari Apple Pencil + Android S Pen + Touch)
+    if (drawCanvas) {
+      let activeStroke = null;
+      const getNormPt = e => {
+        const r = drawCanvas.getBoundingClientRect();
+        return [
+          Math.max(0, Math.min(1, (e.clientX - r.left) / Math.max(1, r.width))),
+          Math.max(0, Math.min(1, (e.clientY - r.top) / Math.max(1, r.height)))
+        ];
+      };
+      drawCanvas.addEventListener("pointerdown", e => {
+        if (!drawMode || !queue[idx]) return;
+        e.preventDefault();
+        drawCanvas.setPointerCapture(e.pointerId);
+        activeStroke = { col: drawColor, lw: 3, pts: [getNormPt(e)] };
+        const st = loadDrawStore();
+        const im = queue[idx].im;
+        if (!st[im]) st[im] = [];
+        st[im].push(activeStroke);
+        renderDrawCanvas(im);
+      });
+      drawCanvas.addEventListener("pointermove", e => {
+        if (!activeStroke || !queue[idx]) return;
+        e.preventDefault();
+        activeStroke.pts.push(getNormPt(e));
+        renderDrawCanvas(queue[idx].im);
+      });
+      const endStroke = () => {
+        if (!activeStroke) return;
+        activeStroke = null;
+        saveDrawStore();
+      };
+      drawCanvas.addEventListener("pointerup", endStroke);
+      drawCanvas.addEventListener("pointercancel", endStroke);
+    }
+
+    // 6. Spot Game Banner above studyView
+    if (studyView && !$("spotGameBanner")) {
+      spotBanner = document.createElement("div");
+      spotBanner.id = "spotGameBanner";
+      spotBanner.className = "spot-banner hidden";
+      spotBanner.innerHTML = `
+        <div>
+          <strong id="spotPromptTxt">🎯 Bul ve Dokun: ...</strong>
+          <div id="spotFeedbackTxt" style="font-size:12px; color:var(--muted);"></div>
+        </div>
+        <button type="button" class="sm bad" id="spotStopBtn">Oyunu Kapat</button>
+      `;
+      studyView.parentNode.insertBefore(spotBanner, studyView);
+      $("spotStopBtn").onclick = () => stopSpotGame(true);
+    }
+
+    // 7. Custom Pin Placement Modal
+    if (!$("customPinModal")) {
+      const m = document.createElement("div");
+      m.innerHTML = `
+        <div class="dialog-backdrop hidden" id="customPinModal" role="dialog" aria-modal="true">
+          <div class="dialog-card">
+            <h3>➕ Yeni Yapı Etiketi Ekle</h3>
+            <input type="text" id="cpLaInput" placeholder="Latince yapı adı (ör. arteria radialis)...">
+            <input type="text" id="cpNoInput" placeholder="Kısa Türkçe / not (isteğe bağlı)...">
+            <div style="display:flex; gap:8px; justify-content:flex-end;">
+              <button type="button" id="cpCancelBtn">Vazgeç</button>
+              <button type="button" class="primary" id="cpSaveBtn">Kaydet</button>
+            </div>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(m);
+      customPinModal = $("customPinModal");
+      $("cpCancelBtn").onclick = () => customPinModal.classList.add("hidden");
+      $("cpSaveBtn").onclick = () => {
+        const la = $("cpLaInput").value.trim();
+        if (!la || !pendingCustomBox || !queue[idx]) return;
+        const c = queue[idx];
+        const newCard = {
+          id: "cust_" + Date.now(),
+          im: c.im,
+          sz: c.sz,
+          hb: c.hb || [],
+          boxes: [pendingCustomBox],
+          tidx: 0,
+          la,
+          no: $("cpNoInput").value.trim(),
+          k: c.k,
+          sec: c.sec,
+          pg: c.pg,
+          ti: c.ti,
+          sr: "Özel Etiket",
+          custom: true
+        };
+        const saved = loadCustomPins();
+        saved.push(newCard);
+        try { localStorage.setItem(CUSTOM_PINS_KEY, JSON.stringify(saved)); } catch (e) {}
+        ALL_RAW.push(newCard);
+        indexCardInMaps(newCard);
+        customPinModal.classList.add("hidden");
+        pendingCustomBox = null;
+        jumpToCardObject(newCard);
+      };
+    }
+  }
+
+  function toggleDrawMode(force) {
+    ensureAtlasAndToolsUI();
+    drawMode = typeof force === "boolean" ? force : !drawMode;
+    if (drawCanvas) drawCanvas.classList.toggle("active", drawMode);
+    if (drawToolbar) drawToolbar.classList.toggle("hidden", !drawMode);
+    if (drawToggleBtn) drawToggleBtn.classList.toggle("pill-active", drawMode);
+  }
+
+  function renderAtlasInspect(c) {
+    ensureAtlasAndToolsUI();
+    if (!atlasInspectBox || !c) return;
+    const mod = getModality(c);
+    $("atlasModBadge").textContent = modalityLabel(mod);
+    const st = c.st || 0;
+    const stEl = $("atlasStarBadge");
+    if (st >= 1) {
+      stEl.className = st >= 6 ? "star-badge super" : "star-badge";
+      stEl.textContent = `★×${st}`;
+    } else {
+      stEl.className = "star-badge hidden";
+    }
+    $("atlasLa").textContent = c.la;
+    $("atlasNo").textContent = c.no || "";
+
+    const clin = getClinicalNote(c.la);
+    const clinBox = $("atlasClinBox");
+    if (clin) {
+      $("atlasClinTxt").textContent = clin;
+      const rel = findRelatedTermsInNote(clin, c.la);
+      const relRow = $("atlasRelRow");
+      relRow.innerHTML = rel.length
+        ? `<span style="font-size:11px; color:var(--muted);">İlişkili:</span>` +
+          rel.map(r => `<button type="button" class="related-term-chip" data-cid="${escHtml(r.card.id)}">${escHtml(r.term)}</button>`).join("")
+        : "";
+      bindJumpChips(relRow);
+      clinBox.classList.remove("hidden");
+    } else {
+      clinBox.classList.add("hidden");
+    }
+
+    const aw = $("atlasAnglesWrap");
+    const ah = renderOtherAnglesHtml(c);
+    if (ah) {
+      aw.innerHTML = ah;
+      aw.classList.remove("hidden");
+      bindJumpChips(aw);
+    } else {
+      aw.classList.add("hidden");
+      aw.innerHTML = "";
+    }
+    const sibs = CARDS_BY_IM.get(c.im) || [];
+    $("atlasSpotThisBtn").classList.toggle("hidden", c.k !== "p" || sibs.length < 2);
+  }
+
+  function startSpotGame() {
+    if (!queue.length || examActive) return;
+    ensureAtlasAndToolsUI();
+    const c = queue[idx];
+    const sibs = (CARDS_BY_IM.get(c.im) || []).filter(x => x.k === "p");
+    if (sibs.length < 2) {
+      alert("Görselde Bul oyunu için görselde en az 2 işaretli yapı olmalıdır.");
+      return;
+    }
+    spotTargets = sibs.slice();
+    for (let i = spotTargets.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [spotTargets[i], spotTargets[j]] = [spotTargets[j], spotTargets[i]];
+    }
+    spotTargets = spotTargets.slice(0, Math.min(8, spotTargets.length));
+    spotIdx = 0;
+    spotOk = 0;
+    spotBad = 0;
+    spotGameActive = true;
+    prefs.exploreMode = false;
+    toggleDrawMode(false);
+    spotBanner.classList.remove("hidden");
+    updateSpotBanner("Doğru kutuya dokunun!");
+    svgLayer.innerHTML = buildSvg(c, false);
+    syncWritingModeUI();
+  }
+
+  function updateSpotBanner(msg) {
+    if (!spotBanner || !spotTargets[spotIdx]) return;
+    $("spotPromptTxt").textContent = `🎯 Bul ve Dokun (${spotIdx + 1}/${spotTargets.length}): ${spotTargets[spotIdx].la}`;
+    $("spotFeedbackTxt").textContent = `${msg} · Skor: ${spotOk} doğru, ${spotBad} hata`;
+  }
+
+  function handleSpotTap(boxIdx) {
+    const expected = spotTargets[spotIdx];
+    if (!expected) return;
+    if ((expected.tidx || 0) === boxIdx) {
+      spotOk++;
+      spotIdx++;
+      if (spotIdx >= spotTargets.length) {
+        const finalOk = spotOk, finalTot = spotTargets.length, finalBad = spotBad;
+        stopSpotGame(false);
+        alert(`🎯 Tamamlandı! Skor: ${finalOk}/${finalTot} (${finalBad} yanlış dokunuş)`);
+        return;
+      }
+      updateSpotBanner("✓ Doğru! Sıradaki yapı:");
+      svgLayer.innerHTML = buildSvg(queue[idx], false);
+    } else {
+      spotBad++;
+      const sibs = CARDS_BY_IM.get(queue[idx].im) || [];
+      const tapped = sibs.find(x => (x.tidx || 0) === boxIdx);
+      updateSpotBanner(`✗ Yanlış (${tapped ? tapped.la : "?"}) — tekrar deneyin`);
+    }
+  }
+
+  function stopSpotGame(rerender = true) {
+    spotGameActive = false;
+    spotTargets = [];
+    if (spotBanner) spotBanner.classList.add("hidden");
+    if (rerender && queue.length) {
+      svgLayer.innerHTML = buildSvg(queue[idx], revealed);
+      syncWritingModeUI();
+    }
+  }
+
+  function startCustomPinMode() {
+    if (!queue.length || examActive) return;
+    ensureAtlasAndToolsUI();
+    if (customPinOverlay) customPinOverlay.remove();
+    const c = queue[idx];
+    const [w, h] = c.sz;
+    customPinOverlay = document.createElement("div");
+    customPinOverlay.className = "pin-place-overlay";
+    const rectEl = document.createElement("div");
+    rectEl.className = "pin-place-rect hidden";
+    customPinOverlay.appendChild(rectEl);
+    ioWrap.appendChild(customPinOverlay);
+
+    let startPt = null;
+    const toPct = e => {
+      const r = customPinOverlay.getBoundingClientRect();
+      return {
+        px: Math.max(0, Math.min(r.width, e.clientX - r.left)),
+        py: Math.max(0, Math.min(r.height, e.clientY - r.top)),
+        rw: r.width,
+        rh: r.height
+      };
+    };
+    customPinOverlay.addEventListener("pointerdown", e => {
+      e.preventDefault();
+      customPinOverlay.setPointerCapture(e.pointerId);
+      startPt = toPct(e);
+      rectEl.classList.remove("hidden");
+      rectEl.style.left = startPt.px + "px";
+      rectEl.style.top = startPt.py + "px";
+      rectEl.style.width = "16px";
+      rectEl.style.height = "16px";
+    });
+    customPinOverlay.addEventListener("pointermove", e => {
+      if (!startPt) return;
+      const cur = toPct(e);
+      rectEl.style.left = Math.min(startPt.px, cur.px) + "px";
+      rectEl.style.top = Math.min(startPt.py, cur.py) + "px";
+      rectEl.style.width = Math.max(14, Math.abs(cur.px - startPt.px)) + "px";
+      rectEl.style.height = Math.max(14, Math.abs(cur.py - startPt.py)) + "px";
+    });
+    customPinOverlay.addEventListener("pointerup", e => {
+      if (!startPt) return;
+      const cur = toPct(e);
+      const sx = w / Math.max(1, cur.rw);
+      const sy = h / Math.max(1, cur.rh);
+      let x1 = Math.round(Math.min(startPt.px, cur.px) * sx);
+      let y1 = Math.round(Math.min(startPt.py, cur.py) * sy);
+      let x2 = Math.round(Math.max(startPt.px, cur.px) * sx);
+      let y2 = Math.round(Math.max(startPt.py, cur.py) * sy);
+      if (x2 - x1 < 22) { x1 = Math.max(0, x1 - 14); x2 = Math.min(w, x1 + 28); }
+      if (y2 - y1 < 22) { y1 = Math.max(0, y1 - 14); y2 = Math.min(h, y1 + 28); }
+      pendingCustomBox = [x1, y1, x2, y2];
+      customPinOverlay.remove();
+      customPinOverlay = null;
+      $("cpLaInput").value = "";
+      $("cpNoInput").value = "";
+      customPinModal.classList.remove("hidden");
+      setTimeout(() => $("cpLaInput").focus(), 40);
+    });
+  }
+
   function renderCard() {
+    ensureAtlasAndToolsUI();
+    if (spotGameActive && (!queue[idx] || !spotTargets[0] || spotTargets[0].im !== queue[idx].im)) {
+      stopSpotGame(false);
+    }
     updateStats();
     revealed = false;
     hintLevel = 0;
@@ -822,14 +1534,16 @@
       cardSrc.textContent = "";
       cardImg.removeAttribute("src");
       svgLayer.innerHTML = "";
+      renderDrawCanvas(null);
       boxPickerWrap.classList.add("hidden");
       syncWritingModeUI();
       return;
     }
 
     const c = queue[idx];
+    const mod = getModality(c);
     cardKindBadge.className = "kind-badge " + (c.k === "n" ? "note" : "atlas");
-    cardKindBadge.textContent = c.k === "n" ? "El Yazısı Not" : "Atlas / Görsel";
+    cardKindBadge.textContent = mod === "note" ? "El Yazısı Not" : mod === "kadavra" ? "🔬 Kadavra" : mod === "radyoloji" ? "🩻 MRI/CT" : "📐 Şema/Atlas";
 
     if (cardStarBadge) {
       const st = c.st || 0;
@@ -854,13 +1568,14 @@
       }
     }
 
-    cardTitle.textContent = getSectionTitle(c.sec);
+    cardTitle.textContent = (prefs.exploreMode && !examActive) ? c.ti : getSectionTitle(c.sec);
     cardSrc.textContent = c.sr;
 
     svgLayer.classList.remove("peeking");
     fitActiveWraps();
     cardImg.src = "media/" + c.im;
     svgLayer.innerHTML = buildSvg(c, false);
+    renderDrawCanvas(c.im);
 
     const peekBtn = $("peekBtn");
     const hideOthersBtn = $("hideOthersBtn");
@@ -872,6 +1587,8 @@
       typeRevealBtn.classList.add("hidden");
       prevBtn.classList.add("hidden");
       if (peekBtn) peekBtn.classList.add("hidden");
+      if (drawToggleBtn) drawToggleBtn.classList.add("hidden");
+      toggleDrawMode(false);
       nextBtn.textContent =
         idx + 1 >= queue.length
           ? (prefs.typingMode ? "Boş Bırak & Sınavı Bitir →" : "Sınavı Bitir →")
@@ -882,8 +1599,10 @@
       typeRevealBtn.classList.remove("hidden");
       prevBtn.classList.remove("hidden");
       if (peekBtn) peekBtn.classList.remove("hidden");
+      if (drawToggleBtn) drawToggleBtn.classList.remove("hidden");
       nextBtn.textContent = "Sonraki →";
       renderBoxPicker(c);
+      if (prefs.exploreMode) renderAtlasInspect(c);
     }
     syncWritingModeUI();
     preloadNeighbors();
@@ -892,7 +1611,7 @@
       renderFullscreenContent(c);
     }
 
-    if (prefs.typingMode && prefs.autoFocus && !isListMode && !isFullscreen) {
+    if (prefs.typingMode && !prefs.exploreMode && prefs.autoFocus && !isListMode && !isFullscreen) {
       setTimeout(() => ansInput.focus(), 30);
     }
   }
@@ -998,10 +1717,31 @@
       const clin = getClinicalNote(c.la);
       if (clin) {
         clinicalText.textContent = clin;
+        const relRow = $("clinicalRelRow");
+        if (relRow) {
+          const rel = findRelatedTermsInNote(clin, c.la);
+          relRow.innerHTML = rel.length
+            ? `<span style="font-size:11px; color:var(--muted);">İlişkili:</span>` +
+              rel.map(r => `<button type="button" class="related-term-chip" data-cid="${escHtml(r.card.id)}">${escHtml(r.term)}</button>`).join("")
+            : "";
+          bindJumpChips(relRow);
+        }
         clinicalOut.classList.remove("hidden");
       } else {
         clinicalText.textContent = "";
         clinicalOut.classList.add("hidden");
+      }
+    }
+    const rawWrap = $("resultAnglesWrap");
+    if (rawWrap) {
+      const ah = renderOtherAnglesHtml(c);
+      if (ah) {
+        rawWrap.innerHTML = ah;
+        rawWrap.classList.remove("hidden");
+        bindJumpChips(rawWrap);
+      } else {
+        rawWrap.classList.add("hidden");
+        rawWrap.innerHTML = "";
       }
     }
     resultBox.classList.remove("hidden");
@@ -1213,15 +1953,29 @@
   }
 
   writeModeBtn.onclick = () => {
+    prefs.exploreMode = false;
     prefs.typingMode = true;
     savePrefs();
-    syncWritingModeUI();
+    renderCard();
   };
   fastModeBtn.onclick = () => {
+    prefs.exploreMode = false;
     prefs.typingMode = false;
     savePrefs();
-    syncWritingModeUI();
+    renderCard();
   };
+  if (exploreModeBtn) {
+    exploreModeBtn.onclick = () => {
+      if (examActive) return;
+      prefs.exploreMode = true;
+      prefs.typingMode = false;
+      savePrefs();
+      renderCard();
+    };
+  }
+  if (drawToggleBtn) drawToggleBtn.onclick = () => toggleDrawMode();
+  if (spotGameBtn) spotGameBtn.onclick = () => startSpotGame();
+  if (addCustomPinBtn) addCustomPinBtn.onclick = () => startCustomPinMode();
   if (autoFocusChk) {
     autoFocusChk.onchange = () => {
       prefs.autoFocus = autoFocusChk.checked;
@@ -1830,6 +2584,8 @@
 
     queue = built;
     examTotal = built.length;
+    prefs.exploreMode = false;
+    stopSpotGame(false);
     examSetupModal.classList.add("hidden");
     examActive = true;
     examResults = [];

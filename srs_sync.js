@@ -310,6 +310,10 @@
               <h4>6. 🔔 Zilli Sınav Hazırlama Motoru (30 sn) &amp; Kopyasız Mod</h4>
               <p><strong>🔔 Zilli Sınav</strong> bölümünden <em>Kolay / Orta / Zor</em> seviye, <em>Çıkmış Sınav Yapıları</em> veya <em>Çıkabilecekler</em> havuzu ve müfredat dağılımını (ör. 8 Dolaşım · 8 Karın/Sindirim · 4 Solunum [1 Larinks]) seçebilirsiniz. Sınav boyunca başlık, ipucu ve anlık puan gizli tutulur; her 30 saniyede tek fakülte zili çalar ve otomatik sonraki istasyona geçilir. Tüm doğrular, yanlışlar ve klinik notlar <strong>sınav sonunda karnede</strong> açıklanır.</p>
             </div>
+            <div class="guide-sec">
+              <h4>7. 🧭 Etkileşimli Atlas, Çizim Kalemi, Telaffuz &amp; Çevrimdışı PWA</h4>
+              <p>Üstten <strong>🧭 Atlas</strong> moduna geçince görseller pinlerle etkileşimli atlasa dönüşür; bir pin seçip <strong>🔊 Dinle</strong> ile Latince telaffuzu duyabilir, aynı yapının <strong>Kadavra ↔ Şema ↔ MRI</strong> açılarına atlayabilir, <strong>✏️ Çiz</strong> ile kalem notu ekleyebilir, <strong>🎯 Görselde Bul</strong> ile pin bulma oyunu oynayabilir ve <strong>⚙️ → Sync</strong> içinden tüm görselleri çevrimdışı önbelleğe indirebilirsiniz.</p>
+            </div>
           </div>
         </div>
       </div>
@@ -341,6 +345,15 @@
                 <button type="button" class="sm" id="importJsonBtn">JSON Yedekten Yükle</button>
                 <input type="file" id="importJsonFile" accept=".json,application/json" class="hidden">
               </div>
+            </div>
+
+            <div class="guide-sec">
+              <h4>📱 Çevrimdışı Kadavra Salonu Modu (PWA)</h4>
+              <p style="margin-bottom:8px;">Tüm görselleri (~28 MB) cihaz önbelleğine indirerek internetsiz ortamlarda da anında açabilirsiniz.</p>
+              <div class="sync-btn-row">
+                <button type="button" class="sm primary" id="offlineCacheBtn">Tüm Görselleri Çevrimdışı İndir</button>
+              </div>
+              <div id="offlineCacheStatus" style="font-size:12px; color:var(--green); margin-top:6px;"></div>
             </div>
           </div>
         </div>
@@ -437,6 +450,46 @@
       };
       reader.readAsText(f);
     };
+
+    const offBtn = document.getElementById("offlineCacheBtn");
+    const offStatus = document.getElementById("offlineCacheStatus");
+    if (offBtn && offStatus) {
+      offBtn.onclick = async () => {
+        if (!("caches" in window)) {
+          offStatus.textContent = "Tarayıcı çevrimdışı önbelleği desteklemiyor (veya file:// ile açıldı).";
+          return;
+        }
+        const uniqueMedia = Array.from(new Set(CARDS.map(c => "media/" + c.im)));
+        offBtn.disabled = true;
+        offStatus.textContent = `İndiriliyor: 0 / ${uniqueMedia.length}...`;
+        try {
+          const cache = await caches.open("anatomi-atlas-v3");
+          let done = 0;
+          const batch = 12;
+          for (let i = 0; i < uniqueMedia.length; i += batch) {
+            const slice = uniqueMedia.slice(i, i + batch);
+            await Promise.all(
+              slice.map(async u => {
+                try {
+                  const hit = await cache.match(u);
+                  if (!hit) {
+                    const r = await fetch(u);
+                    if (r && r.ok) await cache.put(u, r);
+                  }
+                } catch (e) {}
+                done++;
+              })
+            );
+            offStatus.textContent = `Önbelleğe alınıyor: ${done} / ${uniqueMedia.length} görsel...`;
+          }
+          offStatus.textContent = `✓ Tamamlandı! ${uniqueMedia.length} görsel internetsiz kullanım için hazır.`;
+        } catch (err) {
+          offStatus.textContent = "Hata: " + err.message;
+        } finally {
+          offBtn.disabled = false;
+        }
+      };
+    }
   }
 
   function refreshSyncStats() {
@@ -495,11 +548,17 @@
     }
   }
 
-  // Run hash check after DOM ready
+  // Run hash check after DOM ready & register PWA Service Worker cleanly
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", checkIncomingSyncHash);
   } else {
     checkIncomingSyncHash();
+  }
+
+  if ("serviceWorker" in navigator && window.location && window.location.protocol.startsWith("http")) {
+    window.addEventListener("load", () => {
+      navigator.serviceWorker.register("sw.js").catch(() => {});
+    });
   }
 
   window.AnatMemory = {
