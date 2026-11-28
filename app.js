@@ -290,6 +290,9 @@
   const urlSec = params.get("sec");
   const urlFilter = params.get("filter");
   const urlIm = params.get("im");
+  const urlCid = params.get("cid");
+  const urlQuery = params.get("q");
+  const urlList = params.get("list");
 
   if (typeFilter) {
     if (urlFilter && Array.from(typeFilter.options).some(o => o.value === urlFilter)) {
@@ -316,7 +319,7 @@
     return scopeCards.filter(c => c.k === "p");
   }
 
-  function applyFilter(shuffle = false, keepImage = null) {
+  function applyFilter(shuffle = false, keepImage = null, keepCid = null) {
     isShuffled = shuffle;
     const progress = Mem.getProgress();
     const now = Date.now();
@@ -349,7 +352,10 @@
     }
 
     idx = 0;
-    if (keepImage) {
+    if (keepCid) {
+      const byCid = queue.findIndex(c => c.id === keepCid);
+      if (byCid >= 0) idx = byCid;
+    } else if (keepImage) {
       const found = queue.findIndex(c => c.im === keepImage);
       if (found >= 0) idx = found;
     }
@@ -1102,19 +1108,31 @@
   function renderGallery() {
     const progress = Mem.getProgress();
     const q = norm(searchInput.value);
+    const qWords = q ? q.split(" ").filter(Boolean) : [];
     const stF = statusFilter ? statusFilter.value : "all";
-    const filtered = queue.filter(c => {
+    let filtered = queue.filter(c => {
       if (stF === "ok" && progress[c.id] !== "ok") return false;
       if (stF === "wrong" && progress[c.id] !== "wrong") return false;
       if (stF === "new" && (progress[c.id] === "ok" || progress[c.id] === "wrong")) return false;
       if (stF === "star" && (c.st || 0) < 1) return false;
-      if (!q) return true;
-      return norm(c.la).includes(q) || norm(c.ti).includes(q) || norm(c.sr).includes(q) || norm(getClinicalNote(c.la)).includes(q);
+      if (!qWords.length) return true;
+      const hay = `${norm(c.la)} ${norm(c.ti)} ${norm(c.sr)} ${norm(getClinicalNote(c.la))}`;
+      return qWords.every(w => hay.includes(w));
     });
+
+    if (q) {
+      filtered = filtered.slice().sort((a, b) => {
+        const laA = norm(a.la), laB = norm(b.la);
+        const sA = laA === q ? 3 : laA.startsWith(q) ? 2 : laA.includes(q) ? 1 : 0;
+        const sB = laB === q ? 3 : laB.startsWith(q) ? 2 : laB.includes(q) ? 1 : 0;
+        return sB - sA;
+      });
+    }
 
     const visible = filtered.slice(0, listLimit);
     galleryGrid.innerHTML = visible
       .map(c => {
+        const [w, hPx] = c.sz || [600, 600];
         const st = progress[c.id];
         const stHtml =
           st === "ok"
@@ -1124,9 +1142,15 @@
             : "";
         const starHtml = (c.st || 0) >= 1 ? `<span class="star-badge ${(c.st || 0) >= 6 ? "super" : ""}">★×${c.st}</span>` : "";
         const clinHtml = getClinicalNote(c.la) ? `<span class="srs-badge">🏥 Klinik</span>` : "";
+        const thumbSvg = q ? buildSvg(c, true) : "";
         return `
           <div class="g-item" data-id="${escHtml(c.id)}">
-            <img loading="lazy" src="media/${escHtml(c.im)}" alt="${escHtml(c.la)}">
+            <div class="g-thumb-stage">
+              <div class="g-thumb-box">
+                <img loading="lazy" width="${w}" height="${hPx}" src="media/${escHtml(c.im)}" alt="${escHtml(c.la)}">
+                ${thumbSvg}
+              </div>
+            </div>
             <div style="display:flex; gap:4px; flex-wrap:wrap;">${stHtml}${starHtml}${clinHtml}</div>
             <div class="g-latin">${escHtml(c.la)}</div>
             <div class="g-sub">${escHtml(c.ti)} · ${escHtml(c.sr)}</div>
@@ -1157,7 +1181,7 @@
     isListMode = !isListMode;
     studyView.classList.toggle("hidden", isListMode);
     listView.classList.toggle("hidden", !isListMode);
-    modeBtn.textContent = isListMode ? "Çalışma Modu" : "Liste Modu";
+    modeBtn.textContent = isListMode ? "Çalışma Modu" : "🔎 Ara / Liste";
     modeBtn.classList.toggle("pill-active", isListMode);
     if (isListMode) renderGallery();
   }
@@ -2062,7 +2086,13 @@
     peekBtn.addEventListener("pointerleave", endPeek);
   }
 
-  applyFilter(false, urlIm || null);
+  applyFilter(false, urlIm || null, urlCid || null);
+  if (urlQuery && searchInput) {
+    searchInput.value = urlQuery;
+    if (!isListMode) toggleMode();
+  } else if (urlList === "1" && !isListMode) {
+    toggleMode();
+  }
   if (params.get("exam") === "1") {
     openExamSetup();
   }

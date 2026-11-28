@@ -47,6 +47,35 @@
     </div>
   </section>
 
+  <section class="home-search-box" aria-label="Yapı ve Görsel Arama Motoru">
+    <div class="home-search-row">
+      <div class="home-search-input-wrap">
+        <input type="text" inputmode="search" enterkeyhint="search" id="homeSearchInput" placeholder="🔎 Yapı adı veya klinik kelime yazın (ör. aorta, nervus vagus, larynx)..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+        <button type="button" class="home-search-clear hidden" id="homeSearchClearBtn" aria-label="Aramayı Temizle">✕</button>
+      </div>
+      <select id="homeSearchScope" aria-label="Arama Kapsamı">
+        <option value="all">Tümü (Atlas + Not)</option>
+        <option value="p">Sadece Atlas Görselleri</option>
+        <option value="n">Sadece El Yazısı Notlar</option>
+      </select>
+    </div>
+    <div class="home-search-chips">
+      <span>Örnekler:</span>
+      <button type="button" class="search-chip" data-q="arcus aortae">arcus aortae</button>
+      <button type="button" class="search-chip" data-q="nervus vagus">nervus vagus</button>
+      <button type="button" class="search-chip" data-q="truncus coeliacus">truncus coeliacus</button>
+      <button type="button" class="search-chip" data-q="plica vocalis">plica vocalis</button>
+      <button type="button" class="search-chip" data-q="vena portae">vena portae</button>
+    </div>
+    <div id="homeSearchResultsWrap" class="hidden">
+      <div class="search-results-head" style="margin-bottom:8px;">
+        <span id="homeSearchStatus"></span>
+        <button type="button" class="sm hidden" id="homeSearchMoreBtn">Daha Fazla Göster</button>
+      </div>
+      <div class="gallery" id="homeSearchGrid"></div>
+    </div>
+  </section>
+
   <div class="home-tabs" role="tablist">
     <button type="button" class="home-tab active" data-tab="both">Tümü</button>
     <button type="button" class="home-tab" data-tab="atlas">Atlas &amp; Diseksiyon (13 Bölüm)</button>
@@ -82,10 +111,12 @@
 </div>
 
 <script src="cards_data.js"></script>
+<script src="clinical_notes.js"></script>
 <script src="srs_sync.js"></script>
 <script>
 (function () {
   const cards = window.ANATOMI_CARDS || [];
+  const CLINICAL_NOTES = window.ANATOMI_CLINICAL_NOTES || {};
   const Mem = window.AnatMemory;
 
   const secs = [
@@ -186,6 +217,252 @@
       const t = btn.dataset.tab;
       atlasSec.classList.toggle("hidden", t === "notes");
       notesSec.classList.toggle("hidden", t === "atlas");
+    };
+  });
+
+  // ---------- Structure & Image Search Engine ----------
+  const esc = s => String(s || "").replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+  const normSearch = s => (s || "").toLowerCase()
+    .replace(/[’'`]/g, "").replace(/[()]/g, " ").replace(/[-–—]/g, " ")
+    .replace(/ğ/g, "g").replace(/ü/g, "u").replace(/ş/g, "s")
+    .replace(/ı/g, "i").replace(/ö/g, "o").replace(/ç/g, "c")
+    .replace(/\s+/g, " ").trim();
+
+  const noteLookup = la => {
+    const raw = (la || "").toLowerCase().replace(/[’'`]/g, "").replace(/\([^)]*\)/g, " ").replace(/[-–—]/g, " ").replace(/\s+/g, " ").trim();
+    if (CLINICAL_NOTES[raw]) return CLINICAL_NOTES[raw];
+    const noSide = raw.replace(/\b(dextra|dexter|dextrum|dextri|dextro|sinistra|sinister|sinistrum|sinistri|sinistro)\b/g, "").replace(/\s+/g, " ").trim();
+    return CLINICAL_NOTES[noSide] || "";
+  };
+
+  const buildHighlightSvg = (c, color = "#2ea043", sw = 4) => {
+    if (!c || !c.sz) return "";
+    const [w, h] = c.sz;
+    const boxes = c.boxes || [];
+    const t = c.tidx || 0;
+    let inner = "";
+    const ob = c.k === "p" && c.obb && c.obb[t];
+    if (ob) {
+      const [cx, cy, rw, rh, deg] = ob;
+      const rx = Math.min(8, Math.round(Math.min(rw, rh) * 0.22));
+      inner = `<rect x="${(-rw / 2).toFixed(1)}" y="${(-rh / 2).toFixed(1)}" width="${rw}" height="${rh}" rx="${rx}" ry="${rx}" transform="translate(${cx} ${cy}) rotate(${deg})" fill="${color}" fill-opacity="0.16" stroke="${color}" stroke-width="${sw}" vector-effect="non-scaling-stroke"/>`;
+    } else if (boxes[t]) {
+      const [x1, y1, x2, y2] = boxes[t];
+      inner = `<rect x="${x1}" y="${y1}" width="${Math.max(4, x2 - x1)}" height="${Math.max(4, y2 - y1)}" rx="4" fill="${color}" fill-opacity="0.16" stroke="${color}" stroke-width="${sw}" vector-effect="non-scaling-stroke"/>`;
+    }
+    return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">${inner}</svg>`;
+  };
+
+  const cardsByIm = new Map();
+  for (const c of cards) {
+    if (!cardsByIm.has(c.im)) cardsByIm.set(c.im, []);
+    cardsByIm.get(c.im).push(c);
+  }
+
+  const prevModal = document.createElement("div");
+  prevModal.id = "homePreviewModal";
+  prevModal.className = "dialog-backdrop hidden";
+  prevModal.setAttribute("role", "dialog");
+  prevModal.setAttribute("aria-modal", "true");
+  prevModal.innerHTML = `
+    <div class="info-dialog-card" style="max-width:680px;">
+      <div class="info-dialog-head">
+        <h3 id="hpTitle" style="font-size:15px;">Yapı Önizleme</h3>
+        <button type="button" class="sm" id="hpCloseBtn">Kapat ✕</button>
+      </div>
+      <div class="info-dialog-body">
+        <div class="preview-stage">
+          <div class="preview-box" id="hpBox">
+            <img id="hpImg" src="" alt="">
+            <div id="hpSvg" style="position:absolute; inset:0; pointer-events:none;"></div>
+          </div>
+        </div>
+        <div id="hpLatin" style="font-size:18px; font-weight:800; color:var(--green);"></div>
+        <div id="hpSub" style="font-size:12px; color:var(--muted);"></div>
+        <div id="hpClin" class="clinical-box hidden"><div class="clinical-box-head">🏥 Klinik &amp; Teorik Not</div><div id="hpClinTxt"></div></div>
+        <div id="hpSiblings" class="box-chips"></div>
+        <div style="display:flex; flex-wrap:wrap; gap:8px; justify-content:space-between; align-items:center;">
+          <div style="display:flex; gap:6px;">
+            <button type="button" class="sm" id="hpPrevResBtn">← Önceki Görsel</button>
+            <button type="button" class="sm" id="hpNextResBtn">Sonraki Görsel →</button>
+          </div>
+          <a class="hero-btn primary" id="hpStudyLink" href="#" style="min-height:40px; padding:8px 14px; font-size:13px;">Bu Kartla Çalış →</a>
+        </div>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(prevModal);
+
+  let currentSearchMatches = [];
+  let previewMatchIdx = 0;
+  let searchLimit = 40;
+
+  function openPreviewCard(c, matchIdx) {
+    if (!c) return;
+    previewMatchIdx = matchIdx;
+    const [w, h] = c.sz || [600, 600];
+    document.getElementById("hpTitle").textContent = `${c.ti} · ${c.sr}`;
+    const imgEl = document.getElementById("hpImg");
+    imgEl.width = w;
+    imgEl.height = h;
+    imgEl.src = "media/" + c.im;
+    document.getElementById("hpSvg").innerHTML = buildHighlightSvg(c, "#2ea043", 3.5);
+    document.getElementById("hpLatin").textContent = c.la + ((c.st || 0) >= 1 ? `  ★×${c.st}` : "");
+    document.getElementById("hpSub").textContent = `${c.k === "n" ? "El Yazısı Not" : "Atlas / Diseksiyon"} · ${c.sec.replace(/_/g, " ")}${c.no ? " · " + c.no : ""}`;
+
+    const clin = noteLookup(c.la);
+    const clinBox = document.getElementById("hpClin");
+    if (clin) {
+      document.getElementById("hpClinTxt").textContent = clin;
+      clinBox.classList.remove("hidden");
+    } else {
+      clinBox.classList.add("hidden");
+    }
+
+    const sibs = cardsByIm.get(c.im) || [];
+    const sibWrap = document.getElementById("hpSiblings");
+    if (sibs.length > 1) {
+      sibWrap.innerHTML = sibs.map((s, idx2) =>
+        `<button type="button" class="box-chip ${s.id === c.id ? "active" : ""}" data-sib-id="${esc(s.id)}">${idx2 + 1}. ${esc(s.la)}</button>`
+      ).join("");
+      sibWrap.querySelectorAll("button").forEach(b => {
+        b.onclick = () => {
+          const target = sibs.find(x => x.id === b.dataset.sibId);
+          if (target) openPreviewCard(target, previewMatchIdx);
+        };
+      });
+      const activeSib = sibWrap.querySelector(".box-chip.active");
+      if (activeSib) {
+        sibWrap.scrollLeft = Math.max(0, activeSib.offsetLeft - sibWrap.clientWidth / 2 + activeSib.offsetWidth / 2);
+      }
+    } else {
+      sibWrap.innerHTML = "";
+    }
+
+    const targetPage = c.k === "n" ? "el_yazisi_notlar.html" : "tum_kartlar.html";
+    document.getElementById("hpStudyLink").href = `${targetPage}?cid=${encodeURIComponent(c.id)}`;
+    document.getElementById("hpPrevResBtn").disabled = currentSearchMatches.length <= 1;
+    document.getElementById("hpNextResBtn").disabled = currentSearchMatches.length <= 1;
+    prevModal.classList.remove("hidden");
+  }
+
+  document.getElementById("hpCloseBtn").onclick = () => prevModal.classList.add("hidden");
+  prevModal.addEventListener("click", e => { if (e.target === prevModal) prevModal.classList.add("hidden"); });
+  document.getElementById("hpPrevResBtn").onclick = () => {
+    if (!currentSearchMatches.length) return;
+    const nextI = (previewMatchIdx - 1 + currentSearchMatches.length) % currentSearchMatches.length;
+    openPreviewCard(currentSearchMatches[nextI].c, nextI);
+  };
+  document.getElementById("hpNextResBtn").onclick = () => {
+    if (!currentSearchMatches.length) return;
+    const nextI = (previewMatchIdx + 1) % currentSearchMatches.length;
+    openPreviewCard(currentSearchMatches[nextI].c, nextI);
+  };
+
+  const searchInp = document.getElementById("homeSearchInput");
+  const scopeSel = document.getElementById("homeSearchScope");
+  const clearBtn = document.getElementById("homeSearchClearBtn");
+  const resWrap = document.getElementById("homeSearchResultsWrap");
+  const resStatus = document.getElementById("homeSearchStatus");
+  const resGrid = document.getElementById("homeSearchGrid");
+  const moreBtn = document.getElementById("homeSearchMoreBtn");
+
+  function highlightMatch(text, qRaw) {
+    const safe = esc(text);
+    const tok = qRaw.trim().split(/\s+/)[0];
+    if (!tok || tok.length < 2) return safe;
+    const re = new RegExp("(" + tok.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ")", "ig");
+    return safe.replace(re, '<span class="search-hl">$1</span>');
+  }
+
+  function runHomeSearch(resetLimit = true) {
+    if (resetLimit) searchLimit = 40;
+    const rawQ = searchInp.value.trim();
+    const q = normSearch(rawQ);
+    clearBtn.classList.toggle("hidden", !rawQ);
+
+    if (q.length < 2) {
+      resWrap.classList.add("hidden");
+      resGrid.innerHTML = "";
+      currentSearchMatches = [];
+      return;
+    }
+
+    const scope = scopeSel.value;
+    const words = q.split(" ").filter(Boolean);
+    const hits = [];
+
+    for (const c of cards) {
+      if (scope !== "all" && c.k !== scope) continue;
+      const nLa = normSearch(c.la);
+      const nTi = normSearch(c.ti);
+      const nNo = normSearch(c.no);
+      const nClin = normSearch(noteLookup(c.la));
+      const haystack = `${nLa} ${nTi} ${nNo} ${nClin}`;
+      if (!words.every(w => haystack.includes(w))) continue;
+
+      let score = 0;
+      if (nLa === q) score = 1200;
+      else if (nLa.startsWith(q)) score = 900;
+      else if (nLa.includes(q)) score = 600;
+      else if (words.every(w => nLa.includes(w))) score = 450;
+      else score = 180;
+      if (c.k === "p") score += 40;
+      if ((c.st || 0) >= 1) score += 30;
+      hits.push({ c, score });
+    }
+
+    hits.sort((a, b) => b.score - a.score);
+    currentSearchMatches = hits;
+
+    const uniqImgs = new Set(hits.map(h => h.c.im)).size;
+    resWrap.classList.remove("hidden");
+    resStatus.textContent = hits.length
+      ? `"${rawQ}" için ${uniqImgs} görselde ${hits.length} eşleşme bulundu`
+      : `"${rawQ}" için eşleşen görsel bulunamadı.`;
+
+    const vis = hits.slice(0, searchLimit);
+    resGrid.innerHTML = vis.map((h, i) => {
+      const c = h.c;
+      const [w, hPx] = c.sz || [600, 600];
+      const starHtml = (c.st || 0) >= 1 ? `<span class="star-badge ${(c.st || 0) >= 6 ? "super" : ""}">★×${c.st}</span>` : "";
+      const kindHtml = `<span class="kind-badge ${c.k === "n" ? "note" : "atlas"}" style="font-size:10px; padding:1px 6px;">${c.k === "n" ? "Not" : "Atlas"}</span>`;
+      return `
+        <div class="g-item" data-midx="${i}">
+          <div class="g-thumb-stage">
+            <div class="g-thumb-box">
+              <img loading="lazy" width="${w}" height="${hPx}" src="media/${esc(c.im)}" alt="${esc(c.la)}">
+              ${buildHighlightSvg(c, "#2ea043", 3)}
+            </div>
+          </div>
+          <div style="display:flex; gap:4px; flex-wrap:wrap;">${kindHtml}${starHtml}</div>
+          <div class="g-latin">${highlightMatch(c.la, rawQ)}</div>
+          <div class="g-sub">${esc(c.ti)} · ${esc(c.sr)}</div>
+        </div>
+      `;
+    }).join("");
+
+    moreBtn.classList.toggle("hidden", hits.length <= searchLimit);
+    resGrid.querySelectorAll(".g-item").forEach(el => {
+      el.onclick = () => {
+        const mIdx = parseInt(el.dataset.midx, 10);
+        if (currentSearchMatches[mIdx]) openPreviewCard(currentSearchMatches[mIdx].c, mIdx);
+      };
+    });
+  }
+
+  searchInp.addEventListener("input", () => runHomeSearch(true));
+  scopeSel.addEventListener("change", () => runHomeSearch(true));
+  moreBtn.onclick = () => { searchLimit += 40; runHomeSearch(false); };
+  clearBtn.onclick = () => {
+    searchInp.value = "";
+    runHomeSearch(true);
+    searchInp.focus();
+  };
+  document.querySelectorAll(".search-chip").forEach(ch => {
+    ch.onclick = () => {
+      searchInp.value = ch.dataset.q || ch.textContent;
+      runHomeSearch(true);
     };
   });
 })();
