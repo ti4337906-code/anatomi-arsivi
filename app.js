@@ -46,12 +46,54 @@
 
   const CLINICAL_NOTES = window.ANATOMI_CLINICAL_NOTES || {};
   function getClinicalNote(la) {
-    const clean = norm((la || "").replace(/\([^)]*\)/g, " "));
-    if (CLINICAL_NOTES[clean]) return CLINICAL_NOTES[clean];
-    const noSide = norm(clean.replace(/\b(dextra|dexter|dextrum|dextri|sinistra|sinister|sinistrum|sinistri)\b/g, ""));
-    if (CLINICAL_NOTES[noSide]) return CLINICAL_NOTES[noSide];
-    const singular = clean.replace(/^arteriae\b/, "arteria").replace(/^venae\b/, "vena").replace(/^nervi\b/, "nervus");
-    if (CLINICAL_NOTES[singular]) return CLINICAL_NOTES[singular];
+    const raw = norm((la || "").replace(/\([^)]*\)/g, " "));
+    if (!raw) return "";
+    const lookupOne = (term) => {
+      if (!term) return "";
+      if (CLINICAL_NOTES[term]) return CLINICAL_NOTES[term];
+      const noSide = norm(term.replace(/\b(dextra|dexter|dextrum|dextri|dextro|sinistra|sinister|sinistrum|sinistri|sinistro)\b/g, ""));
+      if (CLINICAL_NOTES[noSide]) return CLINICAL_NOTES[noSide];
+      const singular = noSide
+        .replace(/\barteriae\b/g, "arteria")
+        .replace(/\bvenae\b/g, "vena")
+        .replace(/\bnervi\b/g, "nervus")
+        .replace(/\bmusculi\b/g, "musculus")
+        .replace(/\bligamenta\b/g, "ligamentum")
+        .replace(/\bcartilagines\b/g, "cartilago")
+        .replace(/\brami\b/g, "ramus")
+        .replace(/\bplicae\b/g, "plica")
+        .replace(/\bfissurae\b/g, "fissura")
+        .replace(/\bimpressiones\b/g, "impressio")
+        .replace(/\bsulci\b/g, "sulcus")
+        .replace(/\bglandulae\b/g, "glandula")
+        .replace(/\bfossae\b/g, "fossa")
+        .replace(/\bprocessus\b/g, "processus")
+        .replace(/\btubercula\b/g, "tuberculum")
+        .replace(/\bforamina\b/g, "foramen");
+      if (CLINICAL_NOTES[singular]) return CLINICAL_NOTES[singular];
+      const stripRegion = norm(singular.replace(/\b(cordis|hepatis|pulmonis|gastris|nasalis|tracheae|oesophagea|oesophagei|thoracica|thoracicus|thoracis|abdominalis|pelvica|pelvicus)\b/g, ""));
+      if (stripRegion && CLINICAL_NOTES[stripRegion]) return CLINICAL_NOTES[stripRegion];
+      return "";
+    };
+
+    const direct = lookupOne(raw);
+    if (direct) return direct;
+
+    // Compound phrases ("A et B" / "A cum B")
+    const parts = raw.split(/\s+(?:et|cum)\s+/).map(p => p.trim()).filter(Boolean);
+    if (parts.length > 1) {
+      const notes = [];
+      for (const part of parts) {
+        let hit = lookupOne(part);
+        if (!hit) {
+          // Inherit leading anatomical noun (e.g. "musculus X et Y")
+          const lead = parts[0].split(" ")[0];
+          if (lead && !part.startsWith(lead)) hit = lookupOne(lead + " " + part);
+        }
+        if (hit && !notes.includes(hit)) notes.push(hit);
+      }
+      if (notes.length) return notes.slice(0, 2).join(" ");
+    }
     return "";
   }
 
@@ -543,6 +585,7 @@
       s += `<rect x="${x1}" y="${y1}" width="${Math.max(1, x2 - x1)}" height="${Math.max(1, y2 - y1)}" fill="#14181f" fill-opacity="1" stroke="#30363d" stroke-width="1" vector-effect="non-scaling-stroke" shape-rendering="crispEdges"/>`;
     }
     const boxes = card.boxes || [];
+    const obbs = card.k === "p" ? card.obb : null;
     const t = card.tidx || 0;
     const hitPad = Math.max(6, Math.round(Math.min(w, h) * 0.012));
     const bleedX = card.k === "p" ? Math.max(3, Math.min(7, Math.round(w * 0.006))) : 2;
@@ -566,32 +609,62 @@
       return [x1, y1, Math.max(8, x2 - x1), Math.max(8, y2 - y1)];
     }
 
+    function renderBoxRect(i, role) {
+      const ob = obbs && obbs[i];
+      if (ob) {
+        const [cx, cy, rw, rh, deg] = ob;
+        const rx = Math.min(8, Math.round(Math.min(rw, rh) * 0.22));
+        const x = (-rw / 2).toFixed(1), y = (-rh / 2).toFixed(1);
+        const tf = `translate(${cx} ${cy}) rotate(${deg})`;
+        if (role === "reveal") {
+          return `<rect x="${x}" y="${y}" width="${rw}" height="${rh}" rx="${rx}" ry="${rx}" transform="${tf}" fill="none" stroke="#2ea043" stroke-width="2.5" vector-effect="non-scaling-stroke" shape-rendering="geometricPrecision"/>`;
+        }
+        if (role === "target") {
+          const fs = Math.max(11, Math.min(26, Math.floor(Math.min(rw, rh) * 0.65)));
+          return `<g class="io-box-hit" data-box-idx="${i}">`
+            + `<rect class="vis-box" x="${x}" y="${y}" width="${rw}" height="${rh}" rx="${rx}" ry="${rx}" transform="${tf}" fill="#d92638" fill-opacity="1" stroke="#ffffff" stroke-width="2" vector-effect="non-scaling-stroke" shape-rendering="geometricPrecision"/>`
+            + `<rect x="${x}" y="${y}" width="${rw}" height="${rh}" rx="${rx}" ry="${rx}" transform="${tf}" fill="none" stroke="#111111" stroke-opacity="0.55" stroke-width="0.75" vector-effect="non-scaling-stroke" shape-rendering="geometricPrecision"/>`
+            + `<text x="${cx}" y="${(cy + fs * 0.35).toFixed(1)}" text-anchor="middle" font-family="system-ui,-apple-system,Arial,sans-serif" font-weight="800" font-size="${fs}" fill="#ffffff" shape-rendering="geometricPrecision">?</text>`
+            + `</g>`;
+        }
+        return `<g class="io-box-hit" data-box-idx="${i}">`
+          + `<rect x="${(-rw / 2 - hitPad).toFixed(1)}" y="${(-rh / 2 - hitPad).toFixed(1)}" width="${(rw + hitPad * 2).toFixed(1)}" height="${(rh + hitPad * 2).toFixed(1)}" transform="${tf}" fill="transparent"/>`
+          + `<rect class="vis-box" x="${x}" y="${y}" width="${rw}" height="${rh}" rx="${rx}" ry="${rx}" transform="${tf}" fill="#f5cc47" fill-opacity="1" stroke="#2b2100" stroke-width="1.5" vector-effect="non-scaling-stroke" shape-rendering="geometricPrecision"/>`
+          + `</g>`;
+      }
+
+      const [bx, by, bw, bh] = padBox(boxes[i]);
+      const isLabelRect = card.k === "p" && (bw >= 48 || bh >= 42);
+      const rx = isLabelRect ? Math.min(6, Math.round(Math.min(bw, bh) * 0.2)) : 0;
+      const rxAttr = rx > 0 ? ` rx="${rx}" ry="${rx}"` : "";
+      const srAttr = rx > 0 ? `geometricPrecision` : `crispEdges`;
+
+      if (role === "reveal") {
+        return `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}"${rxAttr} fill="none" stroke="#2ea043" stroke-width="2.5" vector-effect="non-scaling-stroke" shape-rendering="${srAttr}"/>`;
+      }
+      if (role === "target") {
+        const fs = Math.max(11, Math.min(28, Math.floor(Math.min(bw, bh) * 0.68)));
+        return `<g class="io-box-hit" data-box-idx="${i}">`
+          + `<rect class="vis-box" x="${bx}" y="${by}" width="${bw}" height="${bh}"${rxAttr} fill="#d92638" fill-opacity="1" stroke="#ffffff" stroke-width="2" vector-effect="non-scaling-stroke" shape-rendering="${srAttr}"/>`
+          + `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}"${rxAttr} fill="none" stroke="#111111" stroke-opacity="0.55" stroke-width="0.75" vector-effect="non-scaling-stroke" shape-rendering="${srAttr}"/>`
+          + `<text x="${(bx + bw / 2).toFixed(1)}" y="${(by + bh / 2 + fs * 0.36).toFixed(1)}" text-anchor="middle" font-family="system-ui,-apple-system,Arial,sans-serif" font-weight="800" font-size="${fs}" fill="#ffffff" shape-rendering="geometricPrecision">?</text>`
+          + `</g>`;
+      }
+      return `<g class="io-box-hit" data-box-idx="${i}">`
+        + `<rect x="${bx - hitPad}" y="${by - hitPad}" width="${bw + hitPad * 2}" height="${bh + hitPad * 2}" fill="transparent"/>`
+        + `<rect class="vis-box" x="${bx}" y="${by}" width="${bw}" height="${bh}"${rxAttr} fill="#f5cc47" fill-opacity="1" stroke="#2b2100" stroke-width="1.5" vector-effect="non-scaling-stroke" shape-rendering="${srAttr}"/>`
+        + `</g>`;
+    }
+
     if (!isBack) {
       if (!prefs.hideOthers) {
         boxes.forEach((b, i) => {
-          if (i === t) return;
-          const [bx, by, bw, bh] = padBox(b);
-          s += `<g class="io-box-hit" data-box-idx="${i}">`;
-          s += `<rect x="${bx - hitPad}" y="${by - hitPad}" width="${bw + hitPad * 2}" height="${bh + hitPad * 2}" fill="transparent"/>`;
-          s += `<rect class="vis-box" x="${bx}" y="${by}" width="${bw}" height="${bh}" fill="#f5cc47" fill-opacity="1" stroke="#2b2100" stroke-width="1.5" vector-effect="non-scaling-stroke" shape-rendering="crispEdges"/>`;
-          s += `</g>`;
+          if (i !== t) s += renderBoxRect(i, "other");
         });
       }
-      if (boxes[t]) {
-        const [bx, by, bw, bh] = padBox(boxes[t]);
-        s += `<g class="io-box-hit" data-box-idx="${t}">`;
-        s += `<rect class="vis-box" x="${bx}" y="${by}" width="${bw}" height="${bh}" fill="#d92638" fill-opacity="1" stroke="#ffffff" stroke-width="2" vector-effect="non-scaling-stroke" shape-rendering="crispEdges"/>`;
-        s += `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" fill="none" stroke="#111111" stroke-opacity="0.55" stroke-width="0.75" vector-effect="non-scaling-stroke" shape-rendering="crispEdges"/>`;
-        const fs = Math.max(11, Math.min(28, Math.floor(Math.min(bw, bh) * 0.68)));
-        s += `<text x="${(bx + bw / 2).toFixed(1)}" y="${(by + bh / 2 + fs * 0.36).toFixed(1)}" text-anchor="middle" font-family="system-ui,-apple-system,Arial,sans-serif" font-weight="800" font-size="${fs}" fill="#ffffff" shape-rendering="geometricPrecision">?</text>`;
-        s += `</g>`;
-      }
-    } else {
-      // Hollow crisp green frame only on reveal so underlying anatomy stays 100% clear
-      if (boxes[t]) {
-        const [bx, by, bw, bh] = padBox(boxes[t]);
-        s += `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" fill="none" stroke="#2ea043" stroke-width="2.5" vector-effect="non-scaling-stroke" shape-rendering="crispEdges"/>`;
-      }
+      if (boxes[t]) s += renderBoxRect(t, "target");
+    } else if (boxes[t]) {
+      s += renderBoxRect(t, "reveal");
     }
     return s + "</svg>";
   }
@@ -1478,6 +1551,26 @@
       listLimit += 80;
       renderGallery();
     };
+  }
+
+  cardImg.decoding = "async";
+  fsImg.decoding = "async";
+
+  const menuBtn = $("menuBtn");
+  const menuPopover = $("menuPopover");
+  if (menuBtn && menuPopover) {
+    menuBtn.onclick = e => {
+      e.stopPropagation();
+      menuPopover.classList.toggle("hidden");
+    };
+    document.addEventListener("click", e => {
+      if (!menuPopover.classList.contains("hidden") && !menuPopover.contains(e.target) && e.target !== menuBtn) {
+        menuPopover.classList.add("hidden");
+      }
+    });
+    menuPopover.querySelectorAll("button").forEach(btn => {
+      btn.addEventListener("click", () => menuPopover.classList.add("hidden"));
+    });
   }
 
   resetBtn.onclick = () => {

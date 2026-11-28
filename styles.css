@@ -1446,4 +1446,71 @@ button.pill-active {
   flex-shrink: 0;
 }
 
+/* ---------- Compact Header Menu ---------- */
+.menu-wrap {
+  position: relative;
+}
+
+.menu-btn {
+  min-height: 40px;
+  min-width: 40px;
+  padding: 6px 10px;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.menu-popover {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  min-width: 225px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  z-index: 95;
+}
+
+.menu-item {
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+  min-height: 38px;
+  padding: 7px 10px;
+  font-size: 13px;
+  background: transparent;
+  border: none;
+  border-radius: 8px;
+}
+
+.menu-item:hover {
+  background: var(--surface2);
+}
+
+button.menu-item.bad {
+  background: transparent;
+  border: none;
+  color: #ff8b85;
+}
+
+button.menu-item.bad:hover {
+  background: var(--red-bg);
+}
+
+.menu-sep {
+  height: 1px;
+  background: var(--border);
+  margin: 2px 4px;
+}
+
+.menu-switch {
+  padding: 6px 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
 

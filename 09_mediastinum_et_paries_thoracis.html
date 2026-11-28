@@ -22,6 +22,19 @@
         <button type="button" class="seg-btn active" id="writeModeBtn">Yazarak</button>
         <button type="button" class="seg-btn fast" id="fastModeBtn">Yazmasız</button>
       </div>
+      <div class="menu-wrap">
+        <button type="button" class="menu-btn" id="menuBtn" aria-label="Menü" title="Araçlar ve Ayarlar">⚙️</button>
+        <div class="menu-popover hidden" id="menuPopover">
+          <button type="button" class="menu-item" id="syncBtn">🔗 Hafıza &amp; Sync Linki</button>
+          <button type="button" class="menu-item" id="guideBtn">❓ Kullanım Rehberi</button>
+          <label class="switch-lbl menu-switch">
+            <input type="checkbox" id="autoFocusChk">
+            <span>Oto-klavye (Yazarak)</span>
+          </label>
+          <div class="menu-sep"></div>
+          <button type="button" class="menu-item bad" id="resetBtn">🗑️ İlerlemeyi Sıfırla</button>
+        </div>
+      </div>
     </div>
   </div>
   <div class="controls-bar">
@@ -41,9 +54,6 @@
     <button type="button" id="shuffleBtn">Karıştır</button>
     <button type="button" id="modeBtn">Liste Modu</button>
     <button type="button" id="examBtn">🔔 Zilli (30 sn)</button>
-    <button type="button" id="syncBtn">🔗 Sync</button>
-    <button type="button" id="guideBtn">❓ Rehber</button>
-    <button type="button" id="resetBtn">Sıfırla</button>
   </div>
 </header>
 
@@ -98,11 +108,6 @@
     </section>
 
     <aside class="control-pane">
-      <div class="mode-strip">
-        <span class="mode-strip-label">Çalışma Şekli</span>
-        <span style="font-size:12px; color:var(--muted);">Sarı kutuya veya numaraya dokunarak hedef seçebilirsiniz</span>
-      </div>
-
       <form class="type-form" id="typeForm" novalidate>
         <input type="text" id="ansInput" placeholder="Latince terimi yazınız..." enterkeyhint="go" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
         <div class="action-row">
@@ -140,12 +145,6 @@
         <button type="button" id="nextBtn">Sonraki →</button>
       </div>
 
-      <div class="prefs-row">
-        <label class="switch-lbl">
-          <input type="checkbox" id="autoFocusChk">
-          <span>Kart açılınca klavyeyi otomatik aç</span>
-        </label>
-      </div>
     </aside>
   </div>
 
