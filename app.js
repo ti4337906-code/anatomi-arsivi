@@ -1586,7 +1586,7 @@
       hintBtn.classList.add("hidden");
       typeRevealBtn.classList.add("hidden");
       prevBtn.classList.add("hidden");
-      if (peekBtn) peekBtn.classList.add("hidden");
+      if (peekBtn) peekBtn.classList.remove("hidden");
       if (drawToggleBtn) drawToggleBtn.classList.add("hidden");
       toggleDrawMode(false);
       nextBtn.textContent =
@@ -2831,15 +2831,20 @@
   const peekBtn = $("peekBtn");
   if (peekBtn) {
     const startPeek = e => {
-      if (examActive || revealed) return;
+      if (revealed) return;
       e.preventDefault();
       svgLayer.classList.add("peeking");
+      if (fsSvgLayer) fsSvgLayer.classList.add("peeking");
     };
-    const endPeek = () => svgLayer.classList.remove("peeking");
+    const endPeek = () => {
+      svgLayer.classList.remove("peeking");
+      if (fsSvgLayer) fsSvgLayer.classList.remove("peeking");
+    };
     peekBtn.addEventListener("pointerdown", startPeek);
     peekBtn.addEventListener("pointerup", endPeek);
     peekBtn.addEventListener("pointercancel", endPeek);
     peekBtn.addEventListener("pointerleave", endPeek);
+    window.addEventListener("blur", endPeek);
   }
 
   applyFilter(false, urlIm || null, urlCid || null);

@@ -819,6 +819,12 @@ select,
   transition: opacity 0.1s;
 }
 
+#peekBtn {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 .rate-row {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
