@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>04 Arteriae Abdominis et Vena Portae — Anatomi Image Occlusion (Yazma Kontrollü)</title>
+<style>
+:root {
+  --bg: #0d1117; --surface: #161b22; --surface2: #21262d;
+  --border: #30363d; --text: #e6edf3; --muted: #8b949e;
+  --accent: #58a6ff; --green: #3fb950; --red: #f85149; --yellow: #d29922;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+  background: var(--bg); color: var(--text); min-height: 100vh; display: flex; flex-direction: column;
+}
+header {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 10px 18px; background: var(--surface); border-bottom: 1px solid var(--border);
+}
+header a { color: var(--accent); text-decoration: none; font-weight: 600; font-size: 14px; }
+.title-grp { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.title-grp h1 { margin: 0; font-size: 17px; font-weight: 700; }
+.controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+button, select, input[type="text"] {
+  font-family: inherit; font-size: 14px; border-radius: 6px; border: 1px solid var(--border);
+  background: var(--surface2); color: var(--text); padding: 6px 11px;
+}
+button { cursor: pointer; font-weight: 600; transition: 0.15s; }
+button:hover { border-color: var(--accent); }
+button.primary { background: #1f6feb; border-color: #388bfd; color: #fff; }
+button.primary:hover { background: #388bfd; }
+button.good { background: #238636; border-color: #2ea043; color: #fff; }
+button.bad { background: #da3633; border-color: #f85149; color: #fff; }
+button.warn { background: #9e6a03; border-color: #d29922; color: #fff; }
+main {
+  flex: 1; display: flex; flex-direction: column; align-items: center;
+  padding: 16px; max-width: 1120px; width: 100%; margin: 0 auto;
+}
+.stats-bar {
+  width: 100%; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+  gap: 10px; margin-bottom: 12px; font-size: 13px; color: var(--muted);
+}
+.progress-track {
+  width: 100%; height: 6px; background: var(--surface2); border-radius: 99px; overflow: hidden; margin-bottom: 14px;
+}
+.progress-fill { height: 100%; background: var(--green); width: 0%; transition: width 0.25s; }
+.card-box {
+  width: 100%; background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+  padding: 16px; display: flex; flex-direction: column; align-items: center;
+}
+.card-meta {
+  width: 100%; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;
+  gap: 8px; margin-bottom: 10px;
+}
+.card-title { font-weight: 700; color: var(--accent); font-size: 15px; }
+.card-src { font-size: 12px; color: var(--muted); }
+.io-wrap {
+  position: relative; display: inline-block; max-width: 100%; line-height: 0;
+  border-radius: 8px; overflow: hidden; background: #000; box-shadow: 0 4px 16px rgba(0,0,0,0.45);
+}
+.io-wrap img {
+  display: block; width: auto; height: auto; max-width: 100%; max-height: 58vh; margin: 0 auto;
+}
+.io-layer {
+  position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;
+}
+.io-layer svg { width: 100%; height: 100%; display: block; }
+.answer-area { width: 100%; max-width: 600px; margin-top: 14px; text-align: center; }
+.type-row { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+#ansInput {
+  flex: 1; min-width: 240px; font-size: 17px; padding: 10px 14px; text-align: center;
+  background: var(--bg); border: 2px solid var(--border);
+}
+#ansInput:focus { outline: none; border-color: var(--accent); }
+.diff-box {
+  margin-top: 12px; padding: 12px 16px; border-radius: 8px; background: var(--bg);
+  border: 1px solid var(--border); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 17px;
+  line-height: 1.6;
+}
+.ch-ok { background: rgba(63,185,80,0.25); color: #7ee787; padding: 1px 2px; border-radius: 3px; }
+.ch-bad { background: rgba(248,81,73,0.3); color: #ffa198; text-decoration: line-through; padding: 1px 2px; border-radius: 3px; }
+.ch-miss { background: rgba(139,148,158,0.25); color: #c9d1d9; padding: 1px 2px; border-radius: 3px; }
+.latin-reveal { font-size: 21px; font-weight: 700; color: var(--green); margin-top: 8px; }
+.notes-reveal { font-size: 13px; color: var(--muted); margin-top: 4px; }
+.badge { display: inline-block; padding: 3px 9px; border-radius: 99px; font-size: 12px; font-weight: 700; margin-bottom: 6px; }
+.badge.ok { background: rgba(63,185,80,0.2); color: var(--green); }
+.badge.bad { background: rgba(248,81,73,0.2); color: var(--red); }
+.rate-row { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 14px; }
+.nav-row { display: flex; gap: 8px; justify-content: center; margin-top: 10px; }
+.gallery {
+  width: 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px;
+}
+.g-item {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 10px;
+  cursor: pointer; transition: 0.15s;
+}
+.g-item:hover { border-color: var(--accent); transform: translateY(-1px); }
+.g-item img { width: 100%; height: 150px; object-fit: contain; background: #000; border-radius: 4px; }
+.g-latin { font-weight: 700; font-size: 14px; color: var(--green); margin-top: 6px; }
+.g-sub { font-size: 12px; color: var(--muted); }
+.hidden { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <div class="title-grp">
+    <a href="index.html">← Tüm Bölümler</a>
+    <h1>04 Arteriae Abdominis et Vena Portae</h1>
+  </div>
+  <div class="controls">
+    <select id="typeFilter">
+      <option value="all">Tümü (Görsel + Not)</option>
+      <option value="panel">Sadece Görseller / Atlas</option>
+      <option value="note">Sadece El Yazısı Notlar</option>
+      <option value="wrong">Sadece Yanlışlar / Tekrar</option>
+    </select>
+    <button id="shuffleBtn">Karıştır</button>
+    <button id="modeBtn">Liste Modu</button>
+    <button id="resetBtn">Sıfırla</button>
+  </div>
+</header>
+
+<main>
+  <div class="stats-bar">
+    <span id="counterText">Kart 0 / 0</span>
+    <span id="scoreText">Doğru: 0 · Yanlış: 0 · Öğrenilen: 0</span>
+  </div>
+  <div class="progress-track"><div class="progress-fill" id="progFill"></div></div>
+
+  <div id="studyView" class="card-box">
+    <div class="card-meta">
+      <span class="card-title" id="cardTitle"></span>
+      <span class="card-src" id="cardSrc"></span>
+    </div>
+    <div class="io-wrap">
+      <img id="cardImg" src="" alt="Anatomi">
+      <div class="io-layer" id="svgLayer"></div>
+    </div>
+    <div class="answer-area">
+      <div class="type-row" id="inputRow">
+        <input type="text" id="ansInput" placeholder="Latince terminolojisini yazınız (Enter)..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+        <button class="primary" id="checkBtn">Kontrol Et</button>
+        <button id="revealBtn">Göster</button>
+      </div>
+      <div id="resultBox" class="hidden">
+        <div id="statusBadge"></div>
+        <div id="diffOut" class="diff-box"></div>
+        <div id="latinOut" class="latin-reveal"></div>
+        <div id="notesOut" class="notes-reveal"></div>
+        <div class="rate-row">
+          <button class="bad" data-rate="again">1 · Tekrar (Kuyruğa Al)</button>
+          <button class="warn" data-rate="hard">2 · Zor</button>
+          <button class="good" data-rate="good">3 · İyi</button>
+          <button class="primary" data-rate="easy">4 · Kolay</button>
+        </div>
+      </div>
+      <div class="nav-row">
+        <button id="prevBtn">← Önceki</button>
+        <button id="nextBtn">Sonraki →</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="listView" class="hidden" style="width:100%;">
+    <div style="margin-bottom:12px; display:flex; gap:8px;">
+      <input type="text" id="searchInput" placeholder="Latince terim veya sayfa ara (ör. arteria, sayfa 74)..." style="flex:1;">
+    </div>
+    <div class="gallery" id="galleryGrid"></div>
+  </div>
+</main>
+
+<script src="cards_data.js"></script>
+<script>
+const SECTION_SLUG = "04_arteriae_abdominis_et_vena_portae";
+const ALL_CARDS = (window.ANATOMI_CARDS || []).filter(c => !SECTION_SLUG || c.sec === SECTION_SLUG);
+const STORE_KEY = "anat_io_progress_v1";
+let progress = {};
+try { progress = JSON.parse(localStorage.getItem(STORE_KEY) || "{}"); } catch(e) {}
+
+let queue = [];
+let idx = 0;
+let revealed = false;
+let sessionOk = 0, sessionBad = 0;
+let isListMode = false;
+
+function saveProg() {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(progress)); } catch(e) {}
+}
+
+function norm(s) {
+  return (s || "").trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+// Character-level LCS diff (Anki {{type:}} style)
+function charDiff(typed, target) {
+  const a = Array.from(typed), b = Array.from(target);
+  const m = a.length, n = b.length;
+  const dp = Array.from({length: m+1}, () => new Int16Array(n+1));
+  for (let i = 1; i <= m; i++) {
+    for (let j = 1; j <= n; j++) {
+      dp[i][j] = a[i-1].toLowerCase() === b[j-1].toLowerCase()
+        ? dp[i-1][j-1] + 1
+        : Math.max(dp[i-1][j], dp[i][j-1]);
+    }
+  }
+  let i = m, j = n, res = [];
+  while (i > 0 || j > 0) {
+    if (i > 0 && j > 0 && a[i-1].toLowerCase() === b[j-1].toLowerCase()) {
+      res.push({t: "ok", c: b[j-1]}); i--; j--;
+    } else if (j > 0 && (i === 0 || dp[i][j-1] >= dp[i-1][j])) {
+      res.push({t: "miss", c: b[j-1]}); j--;
+    } else {
+      res.push({t: "bad", c: a[i-1]}); i--;
+    }
+  }
+  res.reverse();
+  const esc = s => s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+  return res.map(x => `<span class="ch-${x.t}">${esc(x.c === " " ? "\u00A0" : x.c)}</span>`).join("");
+}
+
+function buildSvg(card, isBack) {
+  const [w, h] = card.sz;
+  let s = `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">`;
+  for (const [x1,y1,x2,y2] of (card.hb || [])) {
+    s += `<rect x="${x1}" y="${y1}" width="${Math.max(1,x2-x1)}" height="${Math.max(1,y2-y1)}" fill="#1c1f24" stroke="#30363d" stroke-width="1"/>`;
+  }
+  const boxes = card.boxes || [];
+  const t = card.tidx || 0;
+  if (!isBack) {
+    boxes.forEach((b, i) => {
+      const [x1,y1,x2,y2] = b;
+      const bw = Math.max(8, x2-x1), bh = Math.max(8, y2-y1);
+      if (i === t) {
+        s += `<rect x="${x1}" y="${y1}" width="${bw}" height="${bh}" rx="4" ry="4" fill="#e63946" fill-opacity="0.94" stroke="#ffffff" stroke-width="2.5"/>`;
+        const fs = Math.max(11, Math.min(26, Math.floor(Math.min(bw, bh)*0.65)));
+        s += `<text x="${(x1+bw/2).toFixed(1)}" y="${(y1+bh/2+fs*0.35).toFixed(1)}" text-anchor="middle" font-family="Arial,sans-serif" font-weight="bold" font-size="${fs}" fill="#ffffff">?</text>`;
+      } else {
+        s += `<rect x="${x1}" y="${y1}" width="${bw}" height="${bh}" rx="3" ry="3" fill="#f4d35e" fill-opacity="0.90" stroke="#b08900" stroke-width="1.5"/>`;
+      }
+    });
+  } else {
+    const [x1,y1,x2,y2] = boxes[t];
+    s += `<rect x="${x1}" y="${y1}" width="${Math.max(8,x2-x1)}" height="${Math.max(8,y2-y1)}" rx="4" ry="4" fill="#2ecc71" fill-opacity="0.18" stroke="#2ecc71" stroke-width="3"/>`;
+  }
+  return s + "</svg>";
+}
+
+function applyFilter(shuffle = false) {
+  const f = document.getElementById("typeFilter").value;
+  queue = ALL_CARDS.filter(c => {
+    if (f === "panel" && c.k !== "p") return false;
+    if (f === "note" && c.k !== "n") return false;
+    if (f === "wrong" && progress[c.id] !== "wrong") return false;
+    return true;
+  });
+  if (shuffle) {
+    for (let i = queue.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [queue[i], queue[j]] = [queue[j], queue[i]];
+    }
+  }
+  idx = 0;
+  renderCard();
+  if (isListMode) renderGallery();
+}
+
+function updateStats() {
+  const learned = ALL_CARDS.filter(c => progress[c.id] === "ok").length;
+  document.getElementById("counterText").textContent = queue.length ? `Kart ${idx + 1} / ${queue.length}` : "Kart bulunamadı";
+  document.getElementById("scoreText").textContent = `Doğru: ${sessionOk} · Yanlış: ${sessionBad} · Öğrenilen: ${learned}/${ALL_CARDS.length}`;
+  document.getElementById("progFill").style.width = ALL_CARDS.length ? `${(learned * 100 / ALL_CARDS.length).toFixed(1)}%` : "0%";
+}
+
+function renderCard() {
+  updateStats();
+  revealed = false;
+  document.getElementById("resultBox").classList.add("hidden");
+  document.getElementById("inputRow").classList.remove("hidden");
+  const inp = document.getElementById("ansInput");
+  inp.value = "";
+  if (!queue.length) {
+    document.getElementById("cardTitle").textContent = "Bu filtrede kart yok.";
+    document.getElementById("cardSrc").textContent = "";
+    document.getElementById("cardImg").src = "";
+    document.getElementById("svgLayer").innerHTML = "";
+    return;
+  }
+  const c = queue[idx];
+  document.getElementById("cardTitle").textContent = c.ti;
+  document.getElementById("cardSrc").textContent = c.sr;
+  document.getElementById("cardImg").src = "media/" + c.im;
+  document.getElementById("svgLayer").innerHTML = buildSvg(c, false);
+  setTimeout(() => inp.focus(), 20);
+}
+
+function checkAnswer(forceShow = false) {
+  if (!queue.length || revealed) return;
+  revealed = true;
+  const c = queue[idx];
+  const typed = document.getElementById("ansInput").value;
+  const isOk = !forceShow && norm(typed) === norm(c.la);
+  if (isOk) {
+    sessionOk++;
+    progress[c.id] = "ok";
+    document.getElementById("statusBadge").innerHTML = `<span class="badge ok">✓ Doğru!</span>`;
+  } else {
+    sessionBad++;
+    progress[c.id] = "wrong";
+    document.getElementById("statusBadge").innerHTML = forceShow
+      ? `<span class="badge bad">Cevap Gösterildi</span>`
+      : `<span class="badge bad">✗ Yazım Farkı Var</span>`;
+  }
+  saveProg();
+  updateStats();
+  document.getElementById("svgLayer").innerHTML = buildSvg(c, true);
+  document.getElementById("diffOut").innerHTML = forceShow ? escHtml(c.la) : charDiff(typed.trim(), c.la);
+  document.getElementById("latinOut").textContent = c.la;
+  document.getElementById("notesOut").textContent = c.no || "";
+  document.getElementById("resultBox").classList.remove("hidden");
+}
+
+function escHtml(s) {
+  return (s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+}
+
+function rateCard(rate) {
+  if (!queue.length) return;
+  const c = queue[idx];
+  if (rate === "again") {
+    progress[c.id] = "wrong";
+    const reinsertAt = Math.min(queue.length, idx + 4);
+    queue.splice(reinsertAt, 0, c);
+  } else {
+    progress[c.id] = "ok";
+  }
+  saveProg();
+  nextCard();
+}
+
+function nextCard() {
+  if (!queue.length) return;
+  idx = (idx + 1) % queue.length;
+  renderCard();
+}
+function prevCard() {
+  if (!queue.length) return;
+  idx = (idx - 1 + queue.length) % queue.length;
+  renderCard();
+}
+
+function renderGallery() {
+  const q = norm(document.getElementById("searchInput").value);
+  const grid = document.getElementById("galleryGrid");
+  const list = queue.filter(c => !q || norm(c.la).includes(q) || norm(c.ti).includes(q) || norm(c.sr).includes(q)).slice(0, 200);
+  grid.innerHTML = list.map((c, i) => `
+    <div class="g-item" data-id="${c.id}">
+      <img loading="lazy" src="media/${c.im}">
+      <div class="g-latin">${escHtml(c.la)}</div>
+      <div class="g-sub">${escHtml(c.ti)} · ${escHtml(c.sr)}</div>
+    </div>
+  `).join("");
+  grid.querySelectorAll(".g-item").forEach(el => {
+    el.onclick = () => {
+      const cid = el.dataset.id;
+      const found = queue.findIndex(x => x.id === cid);
+      if (found >= 0) { idx = found; toggleMode(); renderCard(); }
+    };
+  });
+}
+
+function toggleMode() {
+  isListMode = !isListMode;
+  document.getElementById("studyView").classList.toggle("hidden", isListMode);
+  document.getElementById("listView").classList.toggle("hidden", !isListMode);
+  document.getElementById("modeBtn").textContent = isListMode ? "Çalışma Modu" : "Liste Modu";
+  if (isListMode) renderGallery();
+}
+
+document.getElementById("checkBtn").onclick = () => checkAnswer(false);
+document.getElementById("revealBtn").onclick = () => checkAnswer(true);
+document.getElementById("nextBtn").onclick = nextCard;
+document.getElementById("prevBtn").onclick = prevCard;
+document.getElementById("shuffleBtn").onclick = () => applyFilter(true);
+document.getElementById("typeFilter").onchange = () => applyFilter(false);
+document.getElementById("modeBtn").onclick = toggleMode;
+document.getElementById("searchInput").oninput = renderGallery;
+document.getElementById("resetBtn").onclick = () => {
+  if (confirm("Bu cihazdaki ilerleme sıfırlansın mı?")) {
+    progress = {}; sessionOk = 0; sessionBad = 0; saveProg(); applyFilter(false);
+  }
+};
+document.querySelectorAll(".rate-row button").forEach(b => {
+  b.onclick = () => rateCard(b.dataset.rate);
+});
+document.addEventListener("keydown", e => {
+  if (isListMode) return;
+  if (e.key === "Enter") {
+    e.preventDefault();
+    if (!revealed) checkAnswer(false); else nextCard();
+  } else if (revealed && ["1","2","3","4"].includes(e.key)) {
+    const map = {"1":"again","2":"hard","3":"good","4":"easy"};
+    rateCard(map[e.key]);
+  }
+});
+
+applyFilter(false);
+</script>
+</body>
+</html>

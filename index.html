@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Anatomi Atlas &amp; Notlar — Latince Image Occlusion (Yazma Kontrollü)</title>
+<style>
+:root {
+  --bg: #0d1117; --surface: #161b22; --surface2: #21262d;
+  --border: #30363d; --text: #e6edf3; --muted: #8b949e;
+  --accent: #58a6ff; --green: #3fb950;
+}
+* { box-sizing: border-box; }
+body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; background: var(--bg); color: var(--text); }
+.wrap { max-width: 1080px; margin: 0 auto; padding: 28px 18px 48px; }
+h1 { margin: 0 0 8px; font-size: 26px; }
+.sub { color: var(--muted); font-size: 15px; margin-bottom: 22px; line-height: 1.5; }
+.hero-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 26px; }
+.btn {
+  display: inline-block; padding: 11px 18px; border-radius: 8px; text-decoration: none;
+  font-weight: 700; font-size: 14px; border: 1px solid var(--border); background: var(--surface2); color: var(--text);
+}
+.btn.primary { background: #1f6feb; border-color: #388bfd; color: #fff; }
+.btn:hover { border-color: var(--accent); }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+.card {
+  display: block; text-decoration: none; color: inherit; background: var(--surface);
+  border: 1px solid var(--border); border-radius: 10px; padding: 16px; transition: 0.15s;
+}
+.card:hover { border-color: var(--accent); transform: translateY(-2px); }
+.card h2 { margin: 0 0 6px; font-size: 16px; color: var(--accent); }
+.card .meta { font-size: 13px; color: var(--muted); margin-bottom: 10px; }
+.bar { height: 6px; background: var(--surface2); border-radius: 99px; overflow: hidden; }
+.bar > div { height: 100%; background: var(--green); width: 0%; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Anatomi — Latince Terminoloji Image Occlusion</h1>
+  <div class="sub">
+    <code>fcefc620d2583948_67121714.pdf</code> dosyasından çıkarılan tüm diseksiyon fotoğrafları, atlas diyagramları ve el yazısı notlar.<br>
+    Toplam <strong id="totCount">...</strong> adet yazma kontrollü &amp; kapatmalı (Image Occlusion) kart · Standart <em>Terminologia Anatomica</em> Latince.
+  </div>
+  <div class="hero-actions">
+    <a class="btn primary" href="tum_kartlar.html">Tüm Kartları Çalış (Karışık / Sıralı)</a>
+    <a class="btn" href="../anatomi_latince_io_yazmali.apkg" download>Anki Paketi İndir (.apkg)</a>
+  </div>
+  <div class="grid" id="secGrid"></div>
+</div>
+<script src="cards_data.js"></script>
+<script>
+const cards = window.ANATOMI_CARDS || [];
+document.getElementById("totCount").textContent = cards.length;
+let progress = {};
+try { progress = JSON.parse(localStorage.getItem("anat_io_progress_v1") || "{}"); } catch(e) {}
+const secs = [{"p1": 2, "p2": 11, "slug": "01_cor_et_pericardium", "title": "01 Cor et Pericardium"}, {"p1": 12, "p2": 16, "slug": "02_arteriae_capitis_et_colli", "title": "02 Arteriae Capitis et Colli"}, {"p1": 17, "p2": 25, "slug": "03_arteriae_thoracis_et_membri_superioris", "title": "03 Arteriae Thoracis et Membri Superioris"}, {"p1": 26, "p2": 34, "slug": "04_arteriae_abdominis_et_vena_portae", "title": "04 Arteriae Abdominis et Vena Portae"}, {"p1": 35, "p2": 39, "slug": "05_vasa_pelvis", "title": "05 Vasa Pelvis"}, {"p1": 40, "p2": 45, "slug": "06_vasa_membri_inferioris", "title": "06 Vasa Membri Inferioris"}, {"p1": 46, "p2": 51, "slug": "07_venae_capitis_colli_et_thoracis", "title": "07 Venae Capitis Colli et Thoracis"}, {"p1": 52, "p2": 58, "slug": "08_cavitas_nasi_et_sinus_paranasales", "title": "08 Cavitas Nasi et Sinus Paranasales"}, {"p1": 59, "p2": 63, "slug": "09_mediastinum_et_paries_thoracis", "title": "09 Mediastinum et Paries Thoracis"}, {"p1": 64, "p2": 68, "slug": "10_larynx", "title": "10 Larynx"}, {"p1": 69, "p2": 75, "slug": "11_trachea_et_pulmones", "title": "11 Trachea et Pulmones"}, {"p1": 76, "p2": 78, "slug": "12_hepar", "title": "12 Hepar"}, {"p1": 79, "p2": 81, "slug": "13_paries_abdominis", "title": "13 Paries Abdominis"}];
+const grid = document.getElementById("secGrid");
+grid.innerHTML = secs.map(s => {
+  const sc = cards.filter(c => c.sec === s.slug);
+  const panels = sc.filter(c => c.k === "p").length;
+  const notes = sc.filter(c => c.k === "n").length;
+  const ok = sc.filter(c => progress[c.id] === "ok").length;
+  const pct = sc.length ? (ok * 100 / sc.length).toFixed(1) : 0;
+  return `
+    <a class="card" href="${s.slug}.html">
+      <h2>${s.title}</h2>
+      <div class="meta">Sayfa ${s.p1}–${s.p2} · ${sc.length} kart (${panels} görsel, ${notes} not) · Öğrenilen: ${ok}</div>
+      <div class="bar"><div style="width:${pct}%"></div></div>
+    </a>
+  `;
+}).join("");
+</script>
+</body>
+</html>
