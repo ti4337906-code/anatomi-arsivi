@@ -114,6 +114,11 @@
     CARDS_BY_IM.get(c.im).push(c);
   }
 
+  const SECTION_MAP = Object.fromEntries(SECTIONS.map(s => [s.slug, s.title]));
+  function getSectionTitle(slug) {
+    return SECTION_MAP[slug] || "Anatomi";
+  }
+
   let queue = [];
   let idx = 0;
   let revealed = false;
@@ -125,11 +130,26 @@
   let listLimit = 80;
   let isFullscreen = false;
 
+  // Zilli Sinav (30s Bell Exam) state
+  let examActive = false;
+  let examTotal = 20;
+  let examDurationSec = 30;
+  let examSound = true;
+  let examAutoNext = false;
+  let examTimerId = null;
+  let examAutoTimerId = null;
+  let examStartedAt = 0;
+  let examDeadline = 0;
+  let examTickWarned = false;
+  let examResults = [];
+  let audioCtx = null;
+
   const $ = id => document.getElementById(id);
   const typeFilter = $("typeFilter");
   const secFilter = $("secFilter");
   const shuffleBtn = $("shuffleBtn");
   const modeBtn = $("modeBtn");
+  const examBtn = $("examBtn");
   const syncBtn = $("syncBtn");
   const guideBtn = $("guideBtn");
   const resetBtn = $("resetBtn");
@@ -507,44 +527,58 @@
     const [w, h] = card.sz;
     let s = `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">`;
     for (const [x1, y1, x2, y2] of card.hb || []) {
-      s += `<rect x="${x1}" y="${y1}" width="${Math.max(1, x2 - x1)}" height="${Math.max(1, y2 - y1)}" fill="#1c1f24" stroke="#30363d" stroke-width="1"/>`;
+      s += `<rect x="${x1}" y="${y1}" width="${Math.max(1, x2 - x1)}" height="${Math.max(1, y2 - y1)}" fill="#14181f" fill-opacity="1" stroke="#30363d" stroke-width="1" vector-effect="non-scaling-stroke" shape-rendering="crispEdges"/>`;
     }
     const boxes = card.boxes || [];
     const t = card.tidx || 0;
-    const pad = Math.max(6, Math.round(Math.min(w, h) * 0.012));
+    const hitPad = Math.max(6, Math.round(Math.min(w, h) * 0.012));
+    const bleedX = card.k === "p" ? Math.max(3, Math.min(8, Math.round(w * 0.007))) : 3;
+    const bleedY = card.k === "p" ? Math.max(1, Math.min(3, Math.round(h * 0.002))) : 2;
+    const rightEdgeSnap = Math.max(24, Math.round(w * 0.03));
+
+    function padBox(b) {
+      const x1 = Math.max(0, b[0] - bleedX);
+      const y1 = Math.max(0, b[1] - bleedY);
+      let x2 = Math.min(w, b[2] + bleedX);
+      if (card.k === "p" && b[0] > w * 0.72 && b[2] >= w - rightEdgeSnap) {
+        x2 = w;
+      }
+      const y2 = Math.min(h, b[3] + bleedY);
+      return [x1, y1, Math.max(8, x2 - x1), Math.max(8, y2 - y1)];
+    }
 
     if (!isBack) {
+      // Draw inactive yellow boxes first so active red target box always renders sharply on top
       boxes.forEach((b, i) => {
-        const [x1, y1, x2, y2] = b;
-        const bw = Math.max(8, x2 - x1);
-        const bh = Math.max(8, y2 - y1);
-        if (i === t) {
-          s += `<g class="io-box-hit" data-box-idx="${i}">`;
-          s += `<rect class="vis-box" x="${x1}" y="${y1}" width="${bw}" height="${bh}" rx="4" ry="4" fill="#e63946" fill-opacity="0.94" stroke="#ffffff" stroke-width="2.5"/>`;
-          const fs = Math.max(11, Math.min(26, Math.floor(Math.min(bw, bh) * 0.65)));
-          s += `<text x="${(x1 + bw / 2).toFixed(1)}" y="${(y1 + bh / 2 + fs * 0.35).toFixed(1)}" text-anchor="middle" font-family="Arial,sans-serif" font-weight="bold" font-size="${fs}" fill="#ffffff">?</text>`;
-          s += `</g>`;
-        } else {
-          s += `<g class="io-box-hit" data-box-idx="${i}">`;
-          s += `<rect x="${x1 - pad}" y="${y1 - pad}" width="${bw + pad * 2}" height="${bh + pad * 2}" fill="transparent"/>`;
-          s += `<rect class="vis-box" x="${x1}" y="${y1}" width="${bw}" height="${bh}" rx="3" ry="3" fill="#f4d35e" fill-opacity="0.90" stroke="#b08900" stroke-width="1.5"/>`;
-          s += `</g>`;
-        }
+        if (i === t) return;
+        const [bx, by, bw, bh] = padBox(b);
+        s += `<g class="io-box-hit" data-box-idx="${i}">`;
+        s += `<rect x="${bx - hitPad}" y="${by - hitPad}" width="${bw + hitPad * 2}" height="${bh + hitPad * 2}" fill="transparent"/>`;
+        s += `<rect class="vis-box" x="${bx}" y="${by}" width="${bw}" height="${bh}" fill="#f5cc47" fill-opacity="1" stroke="#2b2100" stroke-width="1.5" vector-effect="non-scaling-stroke" shape-rendering="crispEdges"/>`;
+        s += `</g>`;
       });
+      if (boxes[t]) {
+        const [bx, by, bw, bh] = padBox(boxes[t]);
+        s += `<g class="io-box-hit" data-box-idx="${t}">`;
+        s += `<rect class="vis-box" x="${bx}" y="${by}" width="${bw}" height="${bh}" fill="#d92638" fill-opacity="1" stroke="#ffffff" stroke-width="2" vector-effect="non-scaling-stroke" shape-rendering="crispEdges"/>`;
+        s += `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" fill="none" stroke="#111111" stroke-opacity="0.55" stroke-width="0.75" vector-effect="non-scaling-stroke" shape-rendering="crispEdges"/>`;
+        const fs = Math.max(11, Math.min(28, Math.floor(Math.min(bw, bh) * 0.68)));
+        s += `<text x="${(bx + bw / 2).toFixed(1)}" y="${(by + bh / 2 + fs * 0.36).toFixed(1)}" text-anchor="middle" font-family="system-ui,-apple-system,Arial,sans-serif" font-weight="800" font-size="${fs}" fill="#ffffff" shape-rendering="geometricPrecision">?</text>`;
+        s += `</g>`;
+      }
     } else {
       boxes.forEach((b, i) => {
-        const [x1, y1, x2, y2] = b;
-        const bw = Math.max(8, x2 - x1);
-        const bh = Math.max(8, y2 - y1);
-        if (i === t) {
-          s += `<rect x="${x1}" y="${y1}" width="${bw}" height="${bh}" rx="4" ry="4" fill="#2ecc71" fill-opacity="0.18" stroke="#2ecc71" stroke-width="3"/>`;
-        } else {
-          s += `<g class="io-box-hit" data-box-idx="${i}">`;
-          s += `<rect x="${x1 - pad}" y="${y1 - pad}" width="${bw + pad * 2}" height="${bh + pad * 2}" fill="transparent"/>`;
-          s += `<rect class="vis-box" x="${x1}" y="${y1}" width="${bw}" height="${bh}" rx="3" ry="3" fill="#f4d35e" fill-opacity="0.22" stroke="#f4d35e" stroke-opacity="0.6" stroke-width="1.2"/>`;
-          s += `</g>`;
-        }
+        if (i === t) return;
+        const [bx, by, bw, bh] = padBox(b);
+        s += `<g class="io-box-hit" data-box-idx="${i}">`;
+        s += `<rect x="${bx - hitPad}" y="${by - hitPad}" width="${bw + hitPad * 2}" height="${bh + hitPad * 2}" fill="transparent"/>`;
+        s += `<rect class="vis-box" x="${bx}" y="${by}" width="${bw}" height="${bh}" fill="#f5cc47" fill-opacity="0.16" stroke="#c99a00" stroke-opacity="0.75" stroke-width="1.25" vector-effect="non-scaling-stroke" shape-rendering="crispEdges"/>`;
+        s += `</g>`;
       });
+      if (boxes[t]) {
+        const [bx, by, bw, bh] = padBox(boxes[t]);
+        s += `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" fill="#2ea043" fill-opacity="0.14" stroke="#2ea043" stroke-width="2.5" vector-effect="non-scaling-stroke" shape-rendering="crispEdges"/>`;
+      }
     }
     return s + "</svg>";
   }
@@ -554,10 +588,11 @@
     const curr = queue[idx];
     if (curr.k === "p" && boxIdx === (curr.tidx || 0)) {
       if (!revealed && !prefs.typingMode) {
-        checkAnswer(true);
+        checkAnswer(false);
       }
       return;
     }
+    if (examActive) return;
     const siblings = CARDS_BY_IM.get(curr.im) || [];
     const target = siblings.find(c => (c.tidx || 0) === boxIdx);
     if (target) {
@@ -708,14 +743,27 @@
       }
     }
 
-    cardTitle.textContent = c.ti;
+    cardTitle.textContent = getSectionTitle(c.sec);
     cardSrc.textContent = c.sr;
 
     fitActiveWraps();
     cardImg.src = "media/" + c.im;
     svgLayer.innerHTML = buildSvg(c, false);
 
-    renderBoxPicker(c);
+    if (examActive) {
+      boxPickerWrap.classList.add("hidden");
+      hintBtn.classList.add("hidden");
+      typeRevealBtn.classList.add("hidden");
+      prevBtn.classList.add("hidden");
+      nextBtn.textContent = idx + 1 >= queue.length ? "Sınavı Bitir →" : "Sonraki İstasyon →";
+      startStationTimer();
+    } else {
+      hintBtn.classList.remove("hidden");
+      typeRevealBtn.classList.remove("hidden");
+      prevBtn.classList.remove("hidden");
+      nextBtn.textContent = "Sonraki →";
+      renderBoxPicker(c);
+    }
     syncWritingModeUI();
     preloadNeighbors();
 
@@ -747,20 +795,31 @@
     hintBox.classList.remove("hidden");
   }
 
-  function checkAnswer(forceShow = false) {
+  function checkAnswer(forceShow = false, timedOut = false) {
     if (!queue.length || revealed) return;
     revealed = true;
+    stopStationTimers();
     const c = queue[idx];
     const typed = ansInput.value;
+    const elapsedSec = examActive ? Math.min(examDurationSec, (Date.now() - examStartedAt) / 1000) : 0;
 
     typeForm.classList.add("hidden");
     quickRevealWrap.classList.add("hidden");
     hintBox.classList.add("hidden");
 
+    let recordedOk = null;
     if (!prefs.typingMode || forceShow) {
-      if (prefs.typingMode && forceShow) {
+      if (timedOut) {
         sessionBad++;
         Mem.recordCheck(c.id, false);
+        recordedOk = false;
+        statusBadge.innerHTML = `<span class="badge bad">🔔 Süre Doldu (${examDurationSec} sn)!</span>`;
+        diffOut.innerHTML = escHtml(c.la);
+        diffOut.classList.remove("hidden");
+      } else if (prefs.typingMode && forceShow) {
+        sessionBad++;
+        Mem.recordCheck(c.id, false);
+        recordedOk = false;
         statusBadge.innerHTML = `<span class="badge bad">Cevap Gösterildi</span>`;
         diffOut.innerHTML = escHtml(c.la);
         diffOut.classList.remove("hidden");
@@ -770,26 +829,54 @@
       }
     } else {
       const isOk = matchesLatin(typed, c.la);
+      recordedOk = isOk;
       if (isOk) {
         sessionOk++;
         Mem.recordCheck(c.id, true);
-        statusBadge.innerHTML = `<span class="badge ok">✓ Doğru!</span>`;
+        statusBadge.innerHTML = timedOut
+          ? `<span class="badge ok">🔔 Süre Doldu — Yazdığınız Doğru! ✓</span>`
+          : `<span class="badge ok">✓ Doğru!</span>`;
       } else {
         sessionBad++;
         Mem.recordCheck(c.id, false);
-        statusBadge.innerHTML = `<span class="badge bad">✗ Yazım Farkı Var</span>`;
+        statusBadge.innerHTML = timedOut
+          ? `<span class="badge bad">🔔 Süre Doldu (${examDurationSec} sn)!</span>`
+          : `<span class="badge bad">✗ Yazım Farkı Var</span>`;
       }
       diffOut.innerHTML = charDiff(typed.trim(), c.la);
       diffOut.classList.remove("hidden");
     }
 
+    // Reveal full title now that answer is shown (spoiler-free before reveal!)
+    cardTitle.textContent = c.ti;
+
     updateStats();
     updateRatingLabels(c.id);
     svgLayer.innerHTML = buildSvg(c, true);
-    renderBoxPicker(c);
+    if (!examActive) renderBoxPicker(c);
     latinOut.textContent = c.la;
     notesOut.textContent = c.no || "";
     resultBox.classList.remove("hidden");
+
+    const rateRowEl = resultBox.querySelector(".rate-row");
+    if (examActive) {
+      if (recordedOk === null && !prefs.typingMode) {
+        // In fast exam mode, let user self-grade Bildim / Bilemedim cleanly
+        rateRowEl.classList.add("hidden");
+        showExamSelfGrade(c, elapsedSec);
+      } else {
+        rateRowEl.classList.add("hidden");
+        recordExamResult(c, !!recordedOk, timedOut, typed, elapsedSec);
+        if (examAutoNext) {
+          examAutoTimerId = setTimeout(() => {
+            if (examActive) nextCard();
+          }, 4000);
+        }
+      }
+    } else {
+      rateRowEl.classList.remove("hidden");
+      hideExamSelfGrade();
+    }
 
     if (isFullscreen) {
       renderFullscreenContent(c);
@@ -813,19 +900,29 @@
 
   function nextCard() {
     if (!queue.length) return;
+    if (examActive) {
+      stopStationTimers();
+      if (idx + 1 >= queue.length) {
+        finishExam();
+        return;
+      }
+      idx++;
+      renderCard();
+      return;
+    }
     idx = (idx + 1) % queue.length;
     renderCard();
   }
 
   function prevCard() {
-    if (!queue.length) return;
+    if (!queue.length || examActive) return;
     idx = (idx - 1 + queue.length) % queue.length;
     renderCard();
   }
 
   function renderFullscreenContent(c) {
     if (!c) return;
-    fsTitle.textContent = `${c.ti} · ${c.sr}`;
+    fsTitle.textContent = `${revealed ? c.ti : getSectionTitle(c.sec)} · ${c.sr}`;
     fitImageWrap(fsStage, fsWrap, c, 0.8);
     fsImg.src = "media/" + c.im;
     fsSvgLayer.innerHTML = buildSvg(c, revealed);
@@ -965,6 +1062,357 @@
   if (syncBtn) syncBtn.onclick = () => Mem.openSyncModal();
   if (guideBtn) guideBtn.onclick = () => Mem.openGuideModal();
 
+  // ---------- Zilli Sinav (30s Bell Exam) Engine ----------
+  let examHudEl = null;
+  let examSetupModal = null;
+  let examResultModal = null;
+  let examSelfGradeRow = null;
+
+  function playBell(kind) {
+    if (!examSound) return;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!audioCtx) audioCtx = new AC();
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      const now = audioCtx.currentTime;
+
+      const strike = (freq, startAt, dur, gainPeak) => {
+        const osc = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        osc.type = kind === "tick" ? "sine" : "triangle";
+        osc.frequency.setValueAtTime(freq, startAt);
+        g.gain.setValueAtTime(0.0001, startAt);
+        g.gain.exponentialRampToValueAtTime(gainPeak, startAt + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.0001, startAt + dur);
+        osc.connect(g);
+        g.connect(audioCtx.destination);
+        osc.start(startAt);
+        osc.stop(startAt + dur + 0.02);
+      };
+
+      if (kind === "tick") {
+        strike(880, now, 0.12, 0.14);
+      } else if (kind === "start") {
+        strike(1046.5, now, 0.45, 0.25);
+        strike(1568, now + 0.06, 0.45, 0.18);
+      } else if (kind === "finish") {
+        strike(784, now, 0.3, 0.22);
+        strike(1046.5, now + 0.14, 0.3, 0.22);
+        strike(1568, now + 0.28, 0.65, 0.26);
+      } else {
+        // Crisp practical exam double bell ring!
+        strike(1318.5, now, 0.55, 0.32);
+        strike(1975.5, now, 0.55, 0.18);
+        strike(1318.5, now + 0.22, 0.65, 0.32);
+        strike(1975.5, now + 0.22, 0.65, 0.18);
+      }
+    } catch (e) {}
+  }
+
+  function ensureExamUI() {
+    if (examHudEl) return;
+
+    examHudEl = document.createElement("div");
+    examHudEl.id = "examHud";
+    examHudEl.className = "exam-hud hidden";
+    examHudEl.innerHTML = `
+      <div class="exam-hud-top">
+        <div>
+          <strong id="examStationLbl" style="font-size:15px;">🔔 İstasyon 1 / 20</strong>
+          <div id="examLiveScore" style="font-size:12px; color:var(--muted);">Doğru: 0 · Yanlış: 0</div>
+        </div>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <span class="exam-timer" id="examTimerBadge">00:30</span>
+          <button type="button" class="sm" id="examMuteBtn" aria-label="Zil Sesi">🔊</button>
+          <button type="button" class="sm bad" id="examStopBtn">Bitir</button>
+        </div>
+      </div>
+      <div class="exam-bar-track"><div class="exam-bar-fill" id="examBarFill"></div></div>
+    `;
+    studyView.parentNode.insertBefore(examHudEl, studyView);
+
+    examSelfGradeRow = document.createElement("div");
+    examSelfGradeRow.id = "examSelfGradeRow";
+    examSelfGradeRow.className = "nav-row hidden";
+    examSelfGradeRow.innerHTML = `
+      <button type="button" class="good" id="examSelfOkBtn">✓ Bildim</button>
+      <button type="button" class="bad" id="examSelfBadBtn">✗ Bilemedim</button>
+    `;
+    resultBox.appendChild(examSelfGradeRow);
+
+    const modalsWrap = document.createElement("div");
+    modalsWrap.innerHTML = `
+      <div class="dialog-backdrop hidden" id="examSetupModal" role="dialog" aria-modal="true">
+        <div class="info-dialog-card" style="max-width:440px;">
+          <div class="info-dialog-head">
+            <h3>🔔 Zilli Sınav Modu (Anatomi Pratik)</h3>
+            <button type="button" class="sm" id="examSetupCloseBtn">Kapat ✕</button>
+          </div>
+          <div class="info-dialog-body">
+            <p style="margin:0; color:var(--muted); font-size:13px;">
+              Gerçek anatomi pratik zilli sınavı gibi: süre boyunca kart başlığı gizlenir, ipucu kapalıdır ve süre dolunca zil çalar.
+            </p>
+            <label style="display:flex; flex-direction:column; gap:5px; font-size:13px; font-weight:600;">
+              Soru (İstasyon) Sayısı
+              <select id="examCountSel">
+                <option value="10">10 İstasyon</option>
+                <option value="20" selected>20 İstasyon (Klasik Zilli)</option>
+                <option value="30">30 İstasyon</option>
+                <option value="40">40 İstasyon</option>
+                <option value="0">Mevcut Listedeki Tümü</option>
+              </select>
+            </label>
+            <label style="display:flex; flex-direction:column; gap:5px; font-size:13px; font-weight:600;">
+              İstasyon Başına Süre
+              <select id="examSecSel">
+                <option value="20">20 saniye (Hızlı)</option>
+                <option value="30" selected>30 saniye (Standart Zilli)</option>
+                <option value="45">45 saniye (Rahat)</option>
+                <option value="60">60 saniye</option>
+              </select>
+            </label>
+            <label class="switch-lbl" style="font-size:13px;">
+              <input type="checkbox" id="examSoundChk" checked>
+              <span>🔔 Zil sesi ve son 5 sn uyarısı açık</span>
+            </label>
+            <label class="switch-lbl" style="font-size:13px;">
+              <input type="checkbox" id="examAutoChk">
+              <span>Cevap gösterildikten 4 sn sonra otomatik sonraki istasyona geç</span>
+            </label>
+            <button type="button" class="primary" id="examStartBtn" style="min-height:48px;">🔔 Zilli Sınavı Başlat</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="dialog-backdrop hidden" id="examResultModal" role="dialog" aria-modal="true">
+        <div class="info-dialog-card">
+          <div class="info-dialog-head">
+            <h3>🔔 Zilli Sınav Sonuç Karnesi</h3>
+            <button type="button" class="sm" id="examResCloseBtn">Kapat ✕</button>
+          </div>
+          <div class="info-dialog-body">
+            <div id="examSummaryStats" style="font-size:16px; font-weight:700;"></div>
+            <div id="examSummarySub" style="font-size:13px; color:var(--muted);"></div>
+            <div class="exam-miss-list" id="examMissList"></div>
+            <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:4px;">
+              <button type="button" class="primary hidden" id="examReviewWrongBtn">Yanlışları Tekrar Çalış</button>
+              <button type="button" id="examRestartBtn">Yeni Zilli Sınav</button>
+              <button type="button" id="examExitBtn">Normal Çalışmaya Dön</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modalsWrap);
+
+    examSetupModal = $("examSetupModal");
+    examResultModal = $("examResultModal");
+
+    $("examSetupCloseBtn").onclick = () => examSetupModal.classList.add("hidden");
+    examSetupModal.addEventListener("click", e => { if (e.target === examSetupModal) examSetupModal.classList.add("hidden"); });
+
+    $("examMuteBtn").onclick = () => {
+      examSound = !examSound;
+      $("examMuteBtn").textContent = examSound ? "🔊" : "🔇";
+    };
+    $("examStopBtn").onclick = () => finishExam();
+    $("examStartBtn").onclick = startExam;
+
+    $("examResCloseBtn").onclick = () => {
+      examResultModal.classList.add("hidden");
+      exitExam();
+    };
+    $("examExitBtn").onclick = () => {
+      examResultModal.classList.add("hidden");
+      exitExam();
+    };
+    $("examRestartBtn").onclick = () => {
+      examResultModal.classList.add("hidden");
+      openExamSetup();
+    };
+    $("examReviewWrongBtn").onclick = () => {
+      const missed = examResults.filter(r => !r.ok).map(r => r.card);
+      examResultModal.classList.add("hidden");
+      exitExam();
+      if (missed.length) {
+        queue = missed;
+        idx = 0;
+        renderCard();
+      }
+    };
+  }
+
+  function stopStationTimers() {
+    if (examTimerId) { clearInterval(examTimerId); examTimerId = null; }
+    if (examAutoTimerId) { clearTimeout(examAutoTimerId); examAutoTimerId = null; }
+  }
+
+  function updateExamHud() {
+    if (!examHudEl) return;
+    const okC = examResults.filter(r => r.ok).length;
+    const badC = examResults.filter(r => !r.ok).length;
+    $("examStationLbl").textContent = `🔔 İstasyon ${idx + 1} / ${queue.length}`;
+    $("examLiveScore").textContent = `Doğru: ${okC} · Yanlış/Süre: ${badC}`;
+  }
+
+  function startStationTimer() {
+    stopStationTimers();
+    updateExamHud();
+    examStartedAt = Date.now();
+    examDeadline = examStartedAt + examDurationSec * 1000;
+    examTickWarned = false;
+
+    const badge = $("examTimerBadge");
+    const bar = $("examBarFill");
+
+    const tick = () => {
+      if (!examActive || revealed) return;
+      const remMs = Math.max(0, examDeadline - Date.now());
+      const remSec = Math.ceil(remMs / 1000);
+      const pct = Math.max(0, Math.min(100, (remMs / (examDurationSec * 1000)) * 100));
+
+      badge.textContent = `00:${String(remSec).padStart(2, "0")}`;
+      bar.style.width = `${pct.toFixed(1)}%`;
+
+      badge.classList.remove("warn", "danger");
+      if (remSec <= 5) {
+        badge.classList.add("danger");
+        bar.style.backgroundColor = "var(--red)";
+        if (!examTickWarned && remSec > 0) {
+          examTickWarned = true;
+          playBell("tick");
+        }
+      } else if (remSec <= 10) {
+        badge.classList.add("warn");
+        bar.style.backgroundColor = "var(--yellow)";
+      } else {
+        bar.style.backgroundColor = "var(--green)";
+      }
+
+      if (remMs <= 0) {
+        stopStationTimers();
+        playBell("bell");
+        checkAnswer(false, true);
+      }
+    };
+
+    tick();
+    examTimerId = setInterval(tick, 100);
+  }
+
+  function showExamSelfGrade(card, elapsedSec) {
+    if (!examSelfGradeRow) return;
+    examSelfGradeRow.classList.remove("hidden");
+    nextBtn.classList.add("hidden");
+    const handle = ok => {
+      hideExamSelfGrade();
+      Mem.recordCheck(card.id, ok);
+      if (ok) sessionOk++; else sessionBad++;
+      updateStats();
+      recordExamResult(card, ok, false, "", elapsedSec);
+      nextCard();
+    };
+    $("examSelfOkBtn").onclick = () => handle(true);
+    $("examSelfBadBtn").onclick = () => handle(false);
+  }
+
+  function hideExamSelfGrade() {
+    if (examSelfGradeRow) examSelfGradeRow.classList.add("hidden");
+    nextBtn.classList.remove("hidden");
+  }
+
+  function recordExamResult(card, ok, timedOut, typed, elapsedSec) {
+    if (examResults.some(r => r.idx === idx)) return;
+    examResults.push({ idx, card, ok, timedOut, typed, elapsedSec });
+    updateExamHud();
+  }
+
+  function openExamSetup() {
+    ensureExamUI();
+    if (isListMode) toggleMode();
+    examSetupModal.classList.remove("hidden");
+  }
+
+  function startExam() {
+    ensureExamUI();
+    examTotal = parseInt($("examCountSel").value, 10) || 0;
+    examDurationSec = parseInt($("examSecSel").value, 10) || 30;
+    examSound = $("examSoundChk").checked;
+    examAutoNext = $("examAutoChk").checked;
+    $("examMuteBtn").textContent = examSound ? "🔊" : "🔇";
+
+    // Build randomized exam pool from current filter queue
+    applyFilter(true);
+    if (!queue.length) {
+      alert("Mevcut filtrede sınava alınacak kart bulunamadı.");
+      return;
+    }
+    if (examTotal > 0 && queue.length > examTotal) {
+      queue = queue.slice(0, examTotal);
+    }
+
+    examSetupModal.classList.add("hidden");
+    examActive = true;
+    examResults = [];
+    idx = 0;
+    examHudEl.classList.remove("hidden");
+    if (examBtn) examBtn.classList.add("pill-active");
+    playBell("start");
+    renderCard();
+  }
+
+  function finishExam() {
+    stopStationTimers();
+    hideExamSelfGrade();
+    examActive = false;
+    playBell("finish");
+
+    const answered = examResults.length;
+    const okC = examResults.filter(r => r.ok).length;
+    const pct = answered ? Math.round((okC * 100) / answered) : 0;
+    const avgSec = answered
+      ? (examResults.reduce((s, r) => s + r.elapsedSec, 0) / answered).toFixed(1)
+      : "0.0";
+
+    $("examSummaryStats").textContent = `Başarı: ${okC} / ${answered} (%${pct})`;
+    $("examSummarySub").textContent = `İstasyon süresi: ${examDurationSec} sn · Ortalama yanıt: ${avgSec} sn/soru`;
+
+    const missed = examResults.filter(r => !r.ok);
+    const missList = $("examMissList");
+    if (!missed.length) {
+      missList.innerHTML = `<div style="color:var(--green); font-weight:700; padding:8px 0;">Tebrikler, yanlış veya süresi dolan soru yok!</div>`;
+      $("examReviewWrongBtn").classList.add("hidden");
+    } else {
+      $("examReviewWrongBtn").classList.remove("hidden");
+      missList.innerHTML = missed
+        .map(m => `
+          <div class="exam-miss-item">
+            <img src="media/${escHtml(m.card.im)}" alt="">
+            <div style="min-width:0; flex:1;">
+              <div style="font-weight:700; color:var(--green); font-size:14px;">${escHtml(m.card.la)}</div>
+              <div style="font-size:12px; color:var(--muted);">
+                ${m.timedOut ? "Süre doldu" : "Yanlış"}${m.typed ? ` · Yazılan: "${escHtml(m.typed)}"` : ""} · ${escHtml(m.card.ti)}
+              </div>
+            </div>
+          </div>
+        `)
+        .join("");
+    }
+    examResultModal.classList.remove("hidden");
+  }
+
+  function exitExam() {
+    stopStationTimers();
+    hideExamSelfGrade();
+    examActive = false;
+    if (examHudEl) examHudEl.classList.add("hidden");
+    if (examBtn) examBtn.classList.remove("pill-active");
+    applyFilter(isShuffled);
+  }
+
+  if (examBtn) examBtn.onclick = openExamSetup;
+
   typeForm.onsubmit = e => {
     e.preventDefault();
     checkAnswer(false);
@@ -1047,4 +1495,7 @@
   });
 
   applyFilter(false, urlIm || null);
+  if (params.get("exam") === "1") {
+    openExamSetup();
+  }
 })();

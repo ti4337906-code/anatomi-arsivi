@@ -306,6 +306,10 @@
               <h4>5. Sunucusuz Hafıza Kart Destek Sistemi (SM-2) &amp; Sync Linki</h4>
               <p>Bu site tamamen statiktir (GitHub Pages üzerinde hiçbir sunucu çalıştırmaz). Verdiğiniz <strong>Tekrar / Zor / İyi / Kolay</strong> puanlarına göre SM-2 algoritması her kartın bir sonraki tekrar zamanını (10 dk, 1 gün, 4 gün, 1 hafta...) cihazınızda hesaplar. <strong>Hafıza &amp; Link Senkronu</strong> butonundan kendi ilerlemenizi sıkıştırılmış bir bağlantıya dönüştürebilir, bu linki telefon/iPad/tabletinizde açarak sunucusuz şekilde cihazlar arasında ilerleme taşıyabilirsiniz.</p>
             </div>
+            <div class="guide-sec">
+              <h4>6. 🔔 Zilli Sınav Modu (30 sn) &amp; Kopyasız Başlık</h4>
+              <p>Çalışma sırasında kartın anatomik başlığı cevabı açmadan önce gizlenir (sadece bölüm adı görünür); böylece kartın adı cevabı ele vermez. <strong>🔔 Zilli Sınav</strong> butonuna bastığınızda her istasyon için <strong>30 saniyelik</strong> geri sayım başlar, süre bitince zil çalar (ses açıp kapatılabilir) ve sınav sonunda yanlışlarınızı özet karnede tekrar çalışabilirsiniz.</p>
+            </div>
           </div>
         </div>
       </div>

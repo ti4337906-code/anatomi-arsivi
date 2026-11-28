@@ -1324,3 +1324,102 @@ button.pill-active {
   padding: 6px 8px;
 }
 
+/* ---------- Zilli Sinav (Bell Exam) Mode ---------- */
+.hero-btn.exam {
+  background: rgba(248, 81, 73, 0.16);
+  border-color: rgba(248, 81, 73, 0.55);
+  color: #ffa198;
+}
+
+.exam-hud {
+  width: 100%;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.exam-hud-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.exam-timer {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 22px;
+  font-weight: 800;
+  padding: 4px 12px;
+  border-radius: 10px;
+  background: var(--green-bg);
+  color: var(--green);
+  border: 1px solid rgba(63, 185, 80, 0.45);
+  font-variant-numeric: tabular-nums;
+}
+
+.exam-timer.warn {
+  background: var(--yellow-bg);
+  color: #f4d35e;
+  border-color: rgba(210, 153, 34, 0.6);
+}
+
+.exam-timer.danger {
+  background: var(--red-bg);
+  color: #ff8b85;
+  border-color: rgba(248, 81, 73, 0.8);
+  animation: pulseBell 0.7s infinite alternate;
+}
+
+@keyframes pulseBell {
+  from { transform: scale(1); }
+  to { transform: scale(1.04); }
+}
+
+.exam-bar-track {
+  width: 100%;
+  height: 7px;
+  background: var(--surface2);
+  border-radius: 99px;
+  overflow: hidden;
+}
+
+.exam-bar-fill {
+  height: 100%;
+  width: 100%;
+  background: var(--green);
+  transition: width 0.25s linear, background-color 0.2s;
+}
+
+.exam-miss-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 40dvh;
+  overflow-y: auto;
+}
+
+.exam-miss-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px;
+}
+
+.exam-miss-item img {
+  width: 56px;
+  height: 56px;
+  object-fit: contain;
+  background: #000;
+  border-radius: 6px;
+  flex-shrink: 0;
+}
+
+
