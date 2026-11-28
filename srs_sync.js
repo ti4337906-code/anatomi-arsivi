@@ -307,8 +307,8 @@
               <p>Bu site tamamen statiktir (GitHub Pages üzerinde hiçbir sunucu çalıştırmaz). Verdiğiniz <strong>Tekrar / Zor / İyi / Kolay</strong> puanlarına göre SM-2 algoritması her kartın bir sonraki tekrar zamanını (10 dk, 1 gün, 4 gün, 1 hafta...) cihazınızda hesaplar. <strong>Hafıza &amp; Link Senkronu</strong> butonundan kendi ilerlemenizi sıkıştırılmış bir bağlantıya dönüştürebilir, bu linki telefon/iPad/tabletinizde açarak sunucusuz şekilde cihazlar arasında ilerleme taşıyabilirsiniz.</p>
             </div>
             <div class="guide-sec">
-              <h4>6. 🔔 Zilli Sınav Modu (30 sn) &amp; Kopyasız Başlık</h4>
-              <p>Çalışma sırasında kartın anatomik başlığı cevabı açmadan önce gizlenir (sadece bölüm adı görünür); böylece kartın adı cevabı ele vermez. <strong>🔔 Zilli Sınav</strong> başlatıldığında her istasyon için <strong>30 saniyelik</strong> geri sayım başlar; süre dolunca tek bir fakülte zili çalarak otomatik olarak bir sonraki istasyona geçer ve sınav bitiminde karne üzerinden tüm yanlış/boş istasyonları tekrar çalışabilirsiniz.</p>
+              <h4>6. 🔔 Zilli Sınav Hazırlama Motoru (30 sn) &amp; Kopyasız Mod</h4>
+              <p><strong>🔔 Zilli Sınav</strong> bölümünden <em>Kolay / Orta / Zor</em> seviye, <em>Çıkmış Sınav Yapıları</em> veya <em>Çıkabilecekler</em> havuzu ve müfredat dağılımını (ör. 8 Dolaşım · 8 Karın/Sindirim · 4 Solunum [1 Larinks]) seçebilirsiniz. Sınav boyunca başlık, ipucu ve anlık puan gizli tutulur; her 30 saniyede tek fakülte zili çalar ve otomatik sonraki istasyona geçilir. Tüm doğrular, yanlışlar ve klinik notlar <strong>sınav sonunda karnede</strong> açıklanır.</p>
             </div>
           </div>
         </div>

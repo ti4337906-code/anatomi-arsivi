@@ -1513,4 +1513,167 @@ button.menu-item.bad:hover {
   color: var(--muted);
 }
 
+/* ---------- Sinav Hazirlama Motoru & Sonuc Karnesi ---------- */
+.exam-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+@media (max-width: 520px) {
+  .exam-grid-2 {
+    grid-template-columns: 1fr;
+  }
+}
+
+.exam-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.exam-field select {
+  width: 100%;
+  font-weight: 600;
+}
+
+.exam-bp-box {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.exam-bp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.exam-sys-group {
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.exam-sys-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--accent);
+}
+
+.exam-slot-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 6px;
+}
+
+.exam-slot-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 5px 8px;
+  font-size: 12px;
+}
+
+.exam-slot-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+
+.exam-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.exam-stepper button {
+  min-height: 28px;
+  min-width: 28px;
+  padding: 0 6px;
+  font-size: 14px;
+  border-radius: 6px;
+}
+
+.exam-stepper span {
+  min-width: 20px;
+  text-align: center;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.exam-cat-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.exam-cat-pill {
+  padding: 4px 9px;
+  border-radius: 99px;
+  font-size: 12px;
+  font-weight: 700;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+
+.exam-karne-tabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.exam-karne-tabs button.active {
+  background: var(--accent);
+  color: #0d1117;
+  border-color: var(--accent);
+}
+
+.exam-miss-item.ok {
+  border-color: rgba(63, 185, 80, 0.45);
+}
+
+.exam-miss-item.bad {
+  border-color: rgba(248, 81, 73, 0.45);
+}
+
+.exam-self-mini {
+  display: flex;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.exam-self-mini button {
+  min-height: 30px;
+  padding: 3px 9px;
+  font-size: 12px;
+}
+
+.exam-self-mini button.selected {
+  outline: 2px solid #fff;
+}
+
 

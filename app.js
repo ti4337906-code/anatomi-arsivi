@@ -364,6 +364,18 @@
     const scope = getScopeCards();
     const pool = getBaseKindPool(scope);
     const learned = pool.filter(c => progress[c.id] === "ok").length;
+    if (examActive) {
+      if (counterBtn) {
+        counterBtn.textContent = queue.length ? `İstasyon ${idx + 1} / ${queue.length}` : "İstasyon 0 / 0";
+      }
+      if (scoreText) {
+        scoreText.textContent = "🔔 Zilli Sınav Modu · Sonuçlar sınav sonunda açıklanır";
+      }
+      if (progFill) {
+        progFill.style.width = queue.length ? `${(((idx + 1) * 100) / queue.length).toFixed(1)}%` : "0%";
+      }
+      return;
+    }
     if (counterBtn) {
       counterBtn.textContent = queue.length ? `Kart ${idx + 1} / ${queue.length} ▾` : "Kart 0 / 0";
     }
@@ -381,9 +393,18 @@
     if (fastModeBtn) fastModeBtn.classList.toggle("active", !isTyping);
     if (autoFocusChk) autoFocusChk.checked = !!prefs.autoFocus;
 
+    if (checkBtn) {
+      checkBtn.textContent = examActive ? "Kaydet & Geç →" : "Kontrol Et";
+    }
+
     if (!revealed && queue.length) {
-      typeForm.classList.toggle("hidden", !isTyping);
-      quickRevealWrap.classList.toggle("hidden", isTyping);
+      if (examActive) {
+        typeForm.classList.toggle("hidden", !isTyping);
+        quickRevealWrap.classList.add("hidden");
+      } else {
+        typeForm.classList.toggle("hidden", !isTyping);
+        quickRevealWrap.classList.toggle("hidden", isTyping);
+      }
     } else if (!queue.length) {
       typeForm.classList.add("hidden");
       quickRevealWrap.classList.add("hidden");
@@ -845,7 +866,10 @@
       typeRevealBtn.classList.add("hidden");
       prevBtn.classList.add("hidden");
       if (peekBtn) peekBtn.classList.add("hidden");
-      nextBtn.textContent = idx + 1 >= queue.length ? "Sınavı Bitir →" : "Sonraki İstasyon →";
+      nextBtn.textContent =
+        idx + 1 >= queue.length
+          ? (prefs.typingMode ? "Boş Bırak & Sınavı Bitir →" : "Sınavı Bitir →")
+          : (prefs.typingMode ? "Boş Bırak & Geç →" : "Sonraki İstasyon →");
       startStationTimer();
     } else {
       hintBtn.classList.remove("hidden");
@@ -888,11 +912,25 @@
 
   function checkAnswer(forceShow = false, timedOut = false) {
     if (!queue.length || revealed) return;
-    revealed = true;
-    stopStationTimers();
     const c = queue[idx];
     const typed = ansInput.value;
-    const elapsedSec = examActive ? Math.min(examDurationSec, (Date.now() - examStartedAt) / 1000) : 0;
+
+    // In Zilli Sinav Mode: never reveal answers or score mid-exam! Record silently and move on.
+    if (examActive) {
+      stopStationTimers();
+      const elapsedSec = timedOut
+        ? examDurationSec
+        : Math.max(0.2, Math.min(examDurationSec, (Date.now() - examStartedAt) / 1000));
+      const trimmed = typed.trim();
+      const isOk = prefs.typingMode && trimmed ? matchesLatin(trimmed, c.la) : false;
+      const selfPending = !prefs.typingMode;
+      recordExamResult(c, isOk, !trimmed || timedOut, trimmed, elapsedSec, selfPending);
+      nextCard(true);
+      return;
+    }
+
+    revealed = true;
+    stopStationTimers();
 
     typeForm.classList.add("hidden");
     quickRevealWrap.classList.add("hidden");
@@ -997,10 +1035,18 @@
     nextCard();
   }
 
-  function nextCard() {
+  function nextCard(fromSubmit) {
     if (!queue.length) return;
+    const explicitSubmit = fromSubmit === true;
     if (examActive) {
       stopStationTimers();
+      const c = queue[idx];
+      if (!explicitSubmit && !examResults.some(r => r.idx === idx)) {
+        const elapsedSec = Math.max(0.2, Math.min(examDurationSec, (Date.now() - examStartedAt) / 1000));
+        const trimmed = ansInput ? ansInput.value.trim() : "";
+        const isOk = prefs.typingMode && trimmed ? matchesLatin(trimmed, c.la) : false;
+        recordExamResult(c, isOk, !trimmed, trimmed, elapsedSec, !prefs.typingMode);
+      }
       if (idx + 1 >= queue.length) {
         finishExam();
         return;
@@ -1021,12 +1067,12 @@
 
   function renderFullscreenContent(c) {
     if (!c) return;
-    fsTitle.textContent = `${revealed ? c.ti : getSectionTitle(c.sec)} · ${c.sr}`;
+    fsTitle.textContent = `${revealed && !examActive ? c.ti : getSectionTitle(c.sec)} · ${c.sr}`;
     fitImageWrap(fsStage, fsWrap, c, 0.8);
     fsImg.src = "media/" + c.im;
-    fsSvgLayer.innerHTML = buildSvg(c, revealed);
-    fsRevealBtn.classList.toggle("hidden", revealed);
-    if (revealed) {
+    fsSvgLayer.innerHTML = buildSvg(c, revealed && !examActive);
+    fsRevealBtn.classList.toggle("hidden", revealed || examActive);
+    if (revealed && !examActive) {
       fsAnswerBanner.textContent = c.la + (c.no ? ` (${c.no})` : "");
       fsAnswerBanner.classList.remove("hidden");
     } else {
@@ -1162,11 +1208,220 @@
   if (syncBtn) syncBtn.onclick = () => Mem.openSyncModal();
   if (guideBtn) guideBtn.onclick = () => Mem.openGuideModal();
 
-  // ---------- Zilli Sinav (30s Bell Exam) Engine ----------
+  // ---------- Sinav Hazirlama Motoru & Zilli Sinav (30s Bell Exam) ----------
+  const EXAM_SYSTEMS = [
+    {
+      key: "dolasim",
+      title: "Dolaşım Sistemi",
+      slots: [
+        { sec: "01_cor_et_pericardium", label: "Kalp & Perikard" },
+        { sec: "02_arteriae_capitis_et_colli", label: "Baş & Boyun Arterleri" },
+        { sec: "03_arteriae_thoracis_et_membri_superioris", label: "Toraks & Üst Ekst." },
+        { sec: "05_vasa_pelvis", label: "Pelvis Damarları" },
+        { sec: "06_vasa_membri_inferioris", label: "Alt Ekst. Damarları" },
+        { sec: "07_venae_capitis_colli_et_thoracis", label: "Büyük Venler" },
+        { sec: "09_mediastinum_et_paries_thoracis", label: "Mediastinum" }
+      ]
+    },
+    {
+      key: "sindirim",
+      title: "Sindirim & Karın Bölgesi",
+      slots: [
+        { sec: "04_arteriae_abdominis_et_vena_portae", label: "Karın Arter & Portal" },
+        { sec: "12_hepar", label: "Karaciğer (Hepar)" },
+        { sec: "13_paries_abdominis", label: "Karın Ön Duvarı" }
+      ]
+    },
+    {
+      key: "solunum",
+      title: "Solunum Sistemi",
+      slots: [
+        { sec: "08_cavitas_nasi_et_sinus_paranasales", label: "Burun & Sinüsler" },
+        { sec: "10_larynx", label: "Larinks" },
+        { sec: "11_trachea_et_pulmones", label: "Trakea & Akciğer" }
+      ]
+    }
+  ];
+
+  const EXAM_PRESETS = {
+    karma_fakulte: {
+      label: "Karma Fakülte Zilli (8 Dolaşım · 8 Sindirim/Karın · 4 Solunum [1 Larinks])",
+      counts: {
+        "01_cor_et_pericardium": 3,
+        "02_arteriae_capitis_et_colli": 1,
+        "03_arteriae_thoracis_et_membri_superioris": 2,
+        "06_vasa_membri_inferioris": 1,
+        "07_venae_capitis_colli_et_thoracis": 1,
+        "04_arteriae_abdominis_et_vena_portae": 5,
+        "12_hepar": 2,
+        "13_paries_abdominis": 1,
+        "08_cavitas_nasi_et_sinus_paranasales": 1,
+        "10_larynx": 1,
+        "11_trachea_et_pulmones": 2
+      }
+    },
+    dolasim_kurul: {
+      label: "Dolaşım Kurulu Pratiği (20 İstasyon)",
+      counts: {
+        "01_cor_et_pericardium": 6,
+        "02_arteriae_capitis_et_colli": 3,
+        "03_arteriae_thoracis_et_membri_superioris": 4,
+        "05_vasa_pelvis": 2,
+        "06_vasa_membri_inferioris": 2,
+        "07_venae_capitis_colli_et_thoracis": 2,
+        "09_mediastinum_et_paries_thoracis": 1
+      }
+    },
+    solunum_kurul: {
+      label: "Solunum Kurulu Pratiği (20 İstasyon)",
+      counts: {
+        "08_cavitas_nasi_et_sinus_paranasales": 6,
+        "10_larynx": 7,
+        "11_trachea_et_pulmones": 7
+      }
+    },
+    karin_kurul: {
+      label: "Sindirim, Karın & Pelvis Kurulu (20 İstasyon)",
+      counts: {
+        "04_arteriae_abdominis_et_vena_portae": 11,
+        "12_hepar": 4,
+        "13_paries_abdominis": 3,
+        "05_vasa_pelvis": 2
+      }
+    }
+  };
+
+  function getCardSystemTitle(secSlug) {
+    for (const sys of EXAM_SYSTEMS) {
+      if (sys.slots.some(s => s.sec === secSlug)) return sys.title;
+    }
+    return "Diğer";
+  }
+
+  function getCardDifficulty(c) {
+    const la = (c.la || "").toLowerCase();
+    const words = la.split(/\s+/).filter(Boolean).length;
+    const st = c.st || 0;
+    const hardHints = /\b(rami|ramus|impressio|recessus|tuberculum|apertura|cellulae|valvula|sulcus|crista|spina|lamina|canalis|hiatus|fovea|hamulus|infundibulum|pars\s+\w+\s+\w+)\b/.test(la);
+    if ((words <= 2 && !hardHints) || (st >= 4 && words <= 3)) return "kolay";
+    if ((st === 0 && (words >= 4 || hardHints)) || words >= 5) return "zor";
+    return "orta";
+  }
+
+  const STARRED_PLATES = new Set(
+    ALL_RAW.filter(c => c.k === "p" && (c.st || 0) >= 1).map(c => c.im)
+  );
+
+  function scoreCandidate(c, pool, diff, progress, now) {
+    const st = c.st || 0;
+    const d = getCardDifficulty(c);
+    let score = 0;
+
+    if (pool === "cikmis") {
+      score += st >= 2 ? 1200 : st >= 1 ? 900 : -600;
+    } else if (pool === "cikabilecek") {
+      if (st >= 1) score += 420 + Math.min(180, st * 25);
+      if (progress[c.id] === "wrong") score += 260;
+      if (Mem.isDue(c.id, now)) score += 180;
+      if (STARRED_PLATES.has(c.im)) score += 110;
+    } else {
+      if (st >= 1) score += 90;
+    }
+
+    if (diff === "karma") {
+      score += 180;
+    } else if (d === diff) {
+      score += 520;
+    } else if (d === "orta" || (diff === "orta" && (d === "kolay" || d === "zor"))) {
+      score += 170;
+    }
+
+    // Controlled tie-break jitter so repeated exams stay varied while respecting curriculum weight
+    return score + Math.random() * 65;
+  }
+
+  function pickStationsFromPool(candidates, count, pool, diff, usedIds, usedIm, usedLa) {
+    const progress = Mem.getProgress();
+    const now = Date.now();
+    const scored = candidates
+      .filter(c => !usedIds.has(c.id))
+      .map(c => ({ c, s: scoreCandidate(c, pool, diff, progress, now) }))
+      .sort((a, b) => b.s - a.s);
+
+    const chosen = [];
+    // Pass 1: unique images AND unique Latin terms
+    for (const item of scored) {
+      if (chosen.length >= count) break;
+      const keyLa = norm(item.c.la);
+      if (usedIm.has(item.c.im) || usedLa.has(keyLa)) continue;
+      chosen.push(item.c);
+      usedIds.add(item.c.id);
+      usedIm.add(item.c.im);
+      usedLa.add(keyLa);
+    }
+    // Pass 2: allow shared image if distinct structure needed to fill count
+    if (chosen.length < count) {
+      for (const item of scored) {
+        if (chosen.length >= count) break;
+        if (usedIds.has(item.c.id)) continue;
+        const keyLa = norm(item.c.la);
+        if (usedLa.has(keyLa)) continue;
+        chosen.push(item.c);
+        usedIds.add(item.c.id);
+        usedLa.add(keyLa);
+      }
+    }
+    // Pass 3: fill any remainder strictly up to count
+    if (chosen.length < count) {
+      for (const item of scored) {
+        if (chosen.length >= count) break;
+        if (usedIds.has(item.c.id)) continue;
+        chosen.push(item.c);
+        usedIds.add(item.c.id);
+      }
+    }
+    return chosen;
+  }
+
+  function buildExamQueue(presetKey, pool, diff, slotCounts, fallbackCount) {
+    const usedIds = new Set();
+    const usedIm = new Set();
+    const usedLa = new Set();
+
+    if (presetKey === "sayfa_mevcut") {
+      applyFilter(false);
+      const base = queue.slice();
+      const target = fallbackCount > 0 ? Math.min(fallbackCount, base.length) : base.length;
+      return pickStationsFromPool(base, target, pool, diff, usedIds, usedIm, usedLa);
+    }
+
+    const panelPool = ALL_RAW.filter(c => c.k === "p");
+    const picked = [];
+    for (const sys of EXAM_SYSTEMS) {
+      const sysStations = [];
+      for (const slot of sys.slots) {
+        const cnt = slotCounts[slot.sec] || 0;
+        if (cnt <= 0) continue;
+        const secCands = panelPool.filter(c => c.sec === slot.sec);
+        const sub = pickStationsFromPool(secCands, cnt, pool, diff, usedIds, usedIm, usedLa);
+        sysStations.push(...sub);
+      }
+      // Shuffle lightly within the system so subtopics aren't strictly predictable in order
+      for (let k = sysStations.length - 1; k > 0; k--) {
+        const j = Math.floor(Math.random() * (k + 1));
+        [sysStations[k], sysStations[j]] = [sysStations[j], sysStations[k]];
+      }
+      picked.push(...sysStations);
+    }
+    return picked;
+  }
+
   let examHudEl = null;
   let examSetupModal = null;
   let examResultModal = null;
   let examSelfGradeRow = null;
+  let examSlotCounts = Object.assign({}, EXAM_PRESETS.karma_fakulte.counts);
+  let examKarneFilter = "all";
 
   function playBell() {
     if (!examSound) return;
@@ -1211,12 +1466,12 @@
       <div class="exam-hud-top">
         <div>
           <strong id="examStationLbl" style="font-size:15px;">🔔 İstasyon 1 / 20</strong>
-          <div id="examLiveScore" style="font-size:12px; color:var(--muted);">Doğru: 0 · Yanlış: 0</div>
+          <div id="examLiveScore" style="font-size:12px; color:var(--muted);">Cevaplar sınav sonunda açıklanır</div>
         </div>
         <div style="display:flex; align-items:center; gap:8px;">
           <span class="exam-timer" id="examTimerBadge">00:30</span>
           <button type="button" class="sm" id="examMuteBtn" aria-label="Zil Sesi">🔊</button>
-          <button type="button" class="sm bad" id="examStopBtn">Bitir</button>
+          <button type="button" class="sm bad" id="examStopBtn">Sınavı Bitir</button>
         </div>
       </div>
       <div class="exam-bar-track"><div class="exam-bar-fill" id="examBarFill"></div></div>
@@ -1226,46 +1481,86 @@
     examSelfGradeRow = document.createElement("div");
     examSelfGradeRow.id = "examSelfGradeRow";
     examSelfGradeRow.className = "nav-row hidden";
-    examSelfGradeRow.innerHTML = `
-      <button type="button" class="good" id="examSelfOkBtn">✓ Bildim</button>
-      <button type="button" class="bad" id="examSelfBadBtn">✗ Bilemedim</button>
-    `;
-    resultBox.appendChild(examSelfGradeRow);
 
+    const defaultPreset = CFG.sectionSlug ? "sayfa_mevcut" : "karma_fakulte";
     const modalsWrap = document.createElement("div");
     modalsWrap.innerHTML = `
       <div class="dialog-backdrop hidden" id="examSetupModal" role="dialog" aria-modal="true">
-        <div class="info-dialog-card" style="max-width:440px;">
+        <div class="info-dialog-card" style="max-width:560px;">
           <div class="info-dialog-head">
-            <h3>🔔 Zilli Sınav Modu (Anatomi Pratik)</h3>
+            <h3>🔔 Sınav Hazırlama Motoru (Zilli Pratik)</h3>
             <button type="button" class="sm" id="examSetupCloseBtn">Kapat ✕</button>
           </div>
           <div class="info-dialog-body">
-            <p style="margin:0; color:var(--muted); font-size:13px;">
-              Gerçek fakülte zilli pratik sınavı gibi: süre boyunca kart başlığı ve ipucu gizlenir; 00:00 olunca tek bir zil çalar ve otomatik olarak sonraki istasyona geçilir.
+            <p style="margin:0; color:var(--muted); font-size:12.5px;">
+              Fakülte pratiği gibi: soru boyunca başlık, ipucu ve doğru/yanlış gizlidir. 00:00'da tek zil çalar, otomatik geçer; <strong>tüm sonuçlar en sonda karnede</strong> açılır.
             </p>
-            <label style="display:flex; flex-direction:column; gap:5px; font-size:13px; font-weight:600;">
-              Soru (İstasyon) Sayısı
-              <select id="examCountSel">
-                <option value="10">10 İstasyon</option>
-                <option value="20" selected>20 İstasyon (Klasik Zilli)</option>
-                <option value="30">30 İstasyon</option>
-                <option value="40">40 İstasyon</option>
-                <option value="0">Mevcut Listedeki Tümü</option>
+
+            <label class="exam-field">
+              Müfredat / Sınav Paketi
+              <select id="examPresetSel">
+                <option value="karma_fakulte"${defaultPreset === "karma_fakulte" ? " selected" : ""}>Karma Fakülte (8 Dolaşım · 8 Sindirim/Karın · 4 Solunum [1 Larinks])</option>
+                <option value="dolasim_kurul">Dolaşım Kurulu Pratiği (20 İstasyon)</option>
+                <option value="solunum_kurul">Solunum Kurulu Pratiği (20 İstasyon)</option>
+                <option value="karin_kurul">Sindirim, Karın &amp; Pelvis Kurulu (20 İstasyon)</option>
+                <option value="sayfa_mevcut"${defaultPreset === "sayfa_mevcut" ? " selected" : ""}>Mevcut Sayfa / Filtre (Özel Liste)</option>
+                <option value="ozel">⚙️ Özel Müfredat Dağılımı</option>
               </select>
             </label>
-            <label style="display:flex; flex-direction:column; gap:5px; font-size:13px; font-weight:600;">
-              İstasyon Başına Süre
-              <select id="examSecSel">
-                <option value="20">20 saniye (Hızlı)</option>
-                <option value="30" selected>30 saniye (Standart Zilli)</option>
-                <option value="45">45 saniye (Rahat)</option>
-                <option value="60">60 saniye</option>
-              </select>
-            </label>
+
+            <div class="exam-grid-2">
+              <label class="exam-field">
+                Soru Havuzu (Rastgele Değil, Ağırlıklı)
+                <select id="examPoolSel">
+                  <option value="cikmis">★ Çıkmış Sınav Yapıları (Yıldızlı)</option>
+                  <option value="cikabilecek" selected>🎯 Çıkabilecekler (Yıldızlı + Adaylar)</option>
+                  <option value="genel">📚 Geniş Müfredat Havuzu</option>
+                </select>
+              </label>
+              <label class="exam-field">
+                Zorluk Seviyesi
+                <select id="examDiffSel">
+                  <option value="kolay">🟢 Kolay (Ana Yapılar)</option>
+                  <option value="orta" selected>🟡 Orta (Fakülte Standart)</option>
+                  <option value="zor">🔴 Zor (Detay Dallar)</option>
+                  <option value="karma">⚪ Karışık Zorluk</option>
+                </select>
+              </label>
+            </div>
+
+            <div class="exam-bp-box" id="examBlueprintBox">
+              <div class="exam-bp-head">
+                <span>Konu &amp; Alt Konu Soru Dağılımı</span>
+                <span id="examTotalLbl" style="color:var(--green);">Toplam: 20 İstasyon</span>
+              </div>
+              <div id="examBlueprintBody"></div>
+            </div>
+
+            <div class="exam-grid-2">
+              <label class="exam-field hidden" id="examCountWrap">
+                Soru Sayısı
+                <select id="examCountSel">
+                  <option value="10">10 İstasyon</option>
+                  <option value="20" selected>20 İstasyon</option>
+                  <option value="30">30 İstasyon</option>
+                  <option value="40">40 İstasyon</option>
+                  <option value="0">Tümü</option>
+                </select>
+              </label>
+              <label class="exam-field">
+                İstasyon Süresi
+                <select id="examSecSel">
+                  <option value="20">20 saniye (Hızlı)</option>
+                  <option value="30" selected>30 saniye (Standart Zilli)</option>
+                  <option value="45">45 saniye</option>
+                  <option value="60">60 saniye</option>
+                </select>
+              </label>
+            </div>
+
             <label class="switch-lbl" style="font-size:13px;">
               <input type="checkbox" id="examSoundChk" checked>
-              <span>🔔 Fakülte zil sesi açık (süre bitince tek zil)</span>
+              <span>🔔 Fakülte zil sesi açık (00:00'da tek zil)</span>
             </label>
             <label class="switch-lbl" style="font-size:13px;">
               <input type="checkbox" id="examAutoChk" checked>
@@ -1285,10 +1580,15 @@
           <div class="info-dialog-body">
             <div id="examSummaryStats" style="font-size:16px; font-weight:700;"></div>
             <div id="examSummarySub" style="font-size:13px; color:var(--muted);"></div>
+            <div class="exam-cat-strip" id="examCatStrip"></div>
+            <div class="exam-karne-tabs">
+              <button type="button" class="sm active" id="examTabAllBtn">Tüm İstasyonlar</button>
+              <button type="button" class="sm" id="examTabMissBtn">Yanlış &amp; Boşlar</button>
+            </div>
             <div class="exam-miss-list" id="examMissList"></div>
             <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:4px;">
               <button type="button" class="primary hidden" id="examReviewWrongBtn">Yanlışları Tekrar Çalış</button>
-              <button type="button" id="examRestartBtn">Yeni Zilli Sınav</button>
+              <button type="button" id="examRestartBtn">Yeni Sınav Hazırla</button>
               <button type="button" id="examExitBtn">Normal Çalışmaya Dön</button>
             </div>
           </div>
@@ -1300,6 +1600,61 @@
     examSetupModal = $("examSetupModal");
     examResultModal = $("examResultModal");
 
+    const renderBlueprintUI = () => {
+      const presetKey = $("examPresetSel").value;
+      const isPageMode = presetKey === "sayfa_mevcut";
+      $("examBlueprintBox").classList.toggle("hidden", isPageMode);
+      $("examCountWrap").classList.toggle("hidden", !isPageMode);
+      if (isPageMode) return;
+
+      let totalAll = 0;
+      const html = EXAM_SYSTEMS.map(sys => {
+        const sysSum = sys.slots.reduce((a, sl) => a + (examSlotCounts[sl.sec] || 0), 0);
+        totalAll += sysSum;
+        const rows = sys.slots
+          .map(sl => {
+            const val = examSlotCounts[sl.sec] || 0;
+            return `<div class="exam-slot-row">
+              <span class="exam-slot-name" title="${escHtml(sl.label)}">${escHtml(sl.label)}</span>
+              <span class="exam-stepper">
+                <button type="button" data-sec="${sl.sec}" data-d="-1">−</button>
+                <span>${val}</span>
+                <button type="button" data-sec="${sl.sec}" data-d="1">+</button>
+              </span>
+            </div>`;
+          })
+          .join("");
+        return `<div class="exam-sys-group">
+          <div class="exam-sys-head"><span>${escHtml(sys.title)}</span><span>${sysSum} soru</span></div>
+          <div class="exam-slot-grid">${rows}</div>
+        </div>`;
+      }).join("");
+
+      $("examBlueprintBody").innerHTML = html;
+      $("examTotalLbl").textContent = `Toplam: ${totalAll} İstasyon`;
+      $("examTotalLbl").style.color = totalAll > 0 ? "var(--green)" : "var(--red)";
+
+      $("examBlueprintBody").querySelectorAll(".exam-stepper button").forEach(btn => {
+        btn.onclick = () => {
+          const sec = btn.dataset.sec;
+          const d = parseInt(btn.dataset.d, 10) || 0;
+          const cur = examSlotCounts[sec] || 0;
+          examSlotCounts[sec] = Math.max(0, Math.min(30, cur + d));
+          $("examPresetSel").value = "ozel";
+          renderBlueprintUI();
+        };
+      });
+    };
+
+    $("examPresetSel").onchange = () => {
+      const key = $("examPresetSel").value;
+      if (EXAM_PRESETS[key]) {
+        examSlotCounts = Object.assign({}, EXAM_PRESETS[key].counts);
+      }
+      renderBlueprintUI();
+    };
+    renderBlueprintUI();
+
     $("examSetupCloseBtn").onclick = () => examSetupModal.classList.add("hidden");
     examSetupModal.addEventListener("click", e => { if (e.target === examSetupModal) examSetupModal.classList.add("hidden"); });
 
@@ -1309,6 +1664,15 @@
     };
     $("examStopBtn").onclick = () => finishExam();
     $("examStartBtn").onclick = startExam;
+
+    $("examTabAllBtn").onclick = () => {
+      examKarneFilter = "all";
+      renderExamKarne();
+    };
+    $("examTabMissBtn").onclick = () => {
+      examKarneFilter = "miss";
+      renderExamKarne();
+    };
 
     $("examResCloseBtn").onclick = () => {
       examResultModal.classList.add("hidden");
@@ -1340,10 +1704,8 @@
 
   function updateExamHud() {
     if (!examHudEl) return;
-    const okC = examResults.filter(r => r.ok).length;
-    const badC = examResults.filter(r => !r.ok).length;
     $("examStationLbl").textContent = `🔔 İstasyon ${idx + 1} / ${queue.length}`;
-    $("examLiveScore").textContent = `Doğru: ${okC} · Yanlış/Süre: ${badC}`;
+    $("examLiveScore").textContent = "Kopya yok · Tüm sonuçlar sınav sonunda açıklanır";
   }
 
   function startStationTimer() {
@@ -1378,54 +1740,45 @@
       if (remMs <= 0) {
         stopStationTimers();
         playBell();
+        const c = queue[idx];
+        const typed = ansInput ? ansInput.value.trim() : "";
+        const isOk = prefs.typingMode && typed ? matchesLatin(typed, c.la) : false;
+        recordExamResult(c, isOk, true, typed, examDurationSec, !prefs.typingMode);
         if (examAutoNext) {
-          const c = queue[idx];
-          const typed = ansInput ? ansInput.value.trim() : "";
-          const isOk = prefs.typingMode && typed ? matchesLatin(typed, c.la) : false;
-          if (isOk) {
-            sessionOk++;
-            Mem.recordCheck(c.id, true);
-          } else {
-            sessionBad++;
-            Mem.recordCheck(c.id, false);
-          }
-          recordExamResult(c, isOk, !isOk, typed, examDurationSec);
-          nextCard();
+          nextCard(true);
         } else {
-          checkAnswer(false, true);
+          $("examLiveScore").textContent = "🔔 Süre doldu! Sonraki İstasyona geçebilirsiniz.";
+          if (ansInput) ansInput.disabled = true;
+          if (checkBtn) checkBtn.disabled = true;
         }
       }
     };
 
+    if (ansInput) ansInput.disabled = false;
+    if (checkBtn) checkBtn.disabled = false;
     tick();
     examTimerId = setInterval(tick, 100);
   }
 
-  function showExamSelfGrade(card, elapsedSec) {
-    if (!examSelfGradeRow) return;
-    examSelfGradeRow.classList.remove("hidden");
-    nextBtn.classList.add("hidden");
-    const handle = ok => {
-      hideExamSelfGrade();
-      Mem.recordCheck(card.id, ok);
-      if (ok) sessionOk++; else sessionBad++;
-      updateStats();
-      recordExamResult(card, ok, false, "", elapsedSec);
-      nextCard();
-    };
-    $("examSelfOkBtn").onclick = () => handle(true);
-    $("examSelfBadBtn").onclick = () => handle(false);
-  }
+  function showExamSelfGrade() {}
 
   function hideExamSelfGrade() {
-    if (examSelfGradeRow) examSelfGradeRow.classList.add("hidden");
-    nextBtn.classList.remove("hidden");
+    if (ansInput) ansInput.disabled = false;
+    if (checkBtn) checkBtn.disabled = false;
   }
 
-  function recordExamResult(card, ok, timedOut, typed, elapsedSec) {
+  function recordExamResult(card, ok, timedOut, typed, elapsedSec, selfPending = false) {
     if (examResults.some(r => r.idx === idx)) return;
-    examResults.push({ idx, card, ok, timedOut, typed, elapsedSec });
-    updateExamHud();
+    examResults.push({
+      idx,
+      card,
+      ok,
+      selfPending,
+      timedOut,
+      typed,
+      elapsedSec,
+      sys: getCardSystemTitle(card.sec)
+    });
   }
 
   function openExamSetup() {
@@ -1436,30 +1789,120 @@
 
   function startExam() {
     ensureExamUI();
-    examTotal = parseInt($("examCountSel").value, 10) || 0;
+    const presetKey = $("examPresetSel").value;
+    const pool = $("examPoolSel").value;
+    const diff = $("examDiffSel").value;
+    const fallbackCount = parseInt($("examCountSel").value, 10) || 0;
     examDurationSec = parseInt($("examSecSel").value, 10) || 30;
     examSound = $("examSoundChk").checked;
     examAutoNext = $("examAutoChk").checked;
     $("examMuteBtn").textContent = examSound ? "🔊" : "🔇";
 
-    // Build randomized exam pool from current filter queue
-    applyFilter(true);
-    if (!queue.length) {
-      alert("Mevcut filtrede sınava alınacak kart bulunamadı.");
+    const built = buildExamQueue(presetKey, pool, diff, examSlotCounts, fallbackCount);
+    if (!built.length) {
+      alert("Seçilen kriterlere uygun istasyon bulunamadı. En az 1 soru seçiniz.");
       return;
     }
-    if (examTotal > 0 && queue.length > examTotal) {
-      queue = queue.slice(0, examTotal);
-    }
 
+    queue = built;
+    examTotal = built.length;
     examSetupModal.classList.add("hidden");
     examActive = true;
     examResults = [];
+    examKarneFilter = "all";
     idx = 0;
     examHudEl.classList.remove("hidden");
     if (examBtn) examBtn.classList.add("pill-active");
     playBell();
     renderCard();
+  }
+
+  function renderExamKarne() {
+    const answered = examResults.length;
+    const pendingC = examResults.filter(r => r.selfPending).length;
+    const okC = examResults.filter(r => r.ok && !r.selfPending).length;
+    const pct = answered ? Math.round((okC * 100) / answered) : 0;
+    const avgSec = answered
+      ? (examResults.reduce((s, r) => s + r.elapsedSec, 0) / answered).toFixed(1)
+      : "0.0";
+
+    $("examSummaryStats").textContent = pendingC > 0
+      ? `Tamamlanan: ${answered} İstasyon · İşaretlenen Doğru: ${okC}/${answered - pendingC} (${pendingC} öz-değerlendirme bekliyor)`
+      : `Başarı: ${okC} / ${answered} (%${pct})`;
+    $("examSummarySub").textContent = `İstasyon süresi: ${examDurationSec} sn · Ortalama süre: ${avgSec} sn/istasyon`;
+
+    // System breakdown pills (Dolasim, Sindirim/Karin, Solunum)
+    const sysMap = new Map();
+    for (const r of examResults) {
+      if (!sysMap.has(r.sys)) sysMap.set(r.sys, { tot: 0, ok: 0 });
+      const st = sysMap.get(r.sys);
+      st.tot++;
+      if (r.ok) st.ok++;
+    }
+    $("examCatStrip").innerHTML = [...sysMap.entries()]
+      .map(([name, st]) => `<span class="exam-cat-pill">${escHtml(name)}: ${st.ok}/${st.tot}</span>`)
+      .join("");
+
+    const missed = examResults.filter(r => !r.ok);
+    $("examTabAllBtn").textContent = `Tüm İstasyonlar (${answered})`;
+    $("examTabMissBtn").textContent = `Yanlış & Boşlar (${missed.length})`;
+    $("examTabAllBtn").classList.toggle("active", examKarneFilter === "all");
+    $("examTabMissBtn").classList.toggle("active", examKarneFilter === "miss");
+    $("examReviewWrongBtn").classList.toggle("hidden", missed.length === 0);
+
+    const rowsToShow = examKarneFilter === "miss" ? missed : examResults;
+    const missList = $("examMissList");
+    if (!rowsToShow.length) {
+      missList.innerHTML = `<div style="color:var(--green); font-weight:700; padding:8px 0;">Tebrikler, yanlış veya boş istasyon yok!</div>`;
+      return;
+    }
+
+    missList.innerHTML = rowsToShow
+      .map((m, i) => {
+        const stBadge = m.selfPending
+          ? "⏳ Öz-kontrol bekliyor"
+          : m.ok
+            ? "✓ Doğru"
+            : m.timedOut
+              ? (m.typed ? `✗ Süre doldu ("${escHtml(m.typed)}")` : "⏱ Süre doldu / Boş")
+              : (m.typed ? `✗ Yanlış ("${escHtml(m.typed)}")` : "✗ Boş");
+        const clin = getClinicalNote(m.card.la);
+        const cls = m.selfPending ? "" : m.ok ? "ok" : "bad";
+        const selfBtns = m.selfPending || !prefs.typingMode
+          ? `<div class="exam-self-mini">
+               <button type="button" class="good ${m.ok && !m.selfPending ? "selected" : ""}" data-kidx="${m.idx}" data-ok="1">✓ Bildim</button>
+               <button type="button" class="bad ${!m.ok && !m.selfPending ? "selected" : ""}" data-kidx="${m.idx}" data-ok="0">✗ Bilemedim</button>
+             </div>`
+          : "";
+        return `<div class="exam-miss-item ${cls}">
+          <img src="media/${escHtml(m.card.im)}" alt="">
+          <div style="min-width:0; flex:1;">
+            <div style="font-size:11px; color:var(--muted); margin-bottom:2px;">
+              <strong>İstasyon ${m.idx + 1}</strong> · ${escHtml(m.sys)} · ${stBadge}
+            </div>
+            <div style="font-weight:700; color:var(--green); font-size:14px;">${escHtml(m.card.la)}</div>
+            <div style="font-size:12px; color:var(--muted);">${escHtml(m.card.ti)}</div>
+            ${clin ? `<div style="font-size:12px; color:var(--text); margin-top:4px; opacity:0.9;">🏥 ${escHtml(clin)}</div>` : ""}
+            ${selfBtns}
+          </div>
+        </div>`;
+      })
+      .join("");
+
+    missList.querySelectorAll(".exam-self-mini button").forEach(btn => {
+      btn.onclick = () => {
+        const kidx = parseInt(btn.dataset.kidx, 10);
+        const isOk = btn.dataset.ok === "1";
+        const r = examResults.find(x => x.idx === kidx);
+        if (r) {
+          r.ok = isOk;
+          r.selfPending = false;
+          Mem.recordCheck(r.card.id, isOk);
+          updateStats();
+          renderExamKarne();
+        }
+      };
+    });
   }
 
   function finishExam(ringBell = false) {
@@ -1468,37 +1911,15 @@
     examActive = false;
     if (ringBell) playBell();
 
-    const answered = examResults.length;
-    const okC = examResults.filter(r => r.ok).length;
-    const pct = answered ? Math.round((okC * 100) / answered) : 0;
-    const avgSec = answered
-      ? (examResults.reduce((s, r) => s + r.elapsedSec, 0) / answered).toFixed(1)
-      : "0.0";
-
-    $("examSummaryStats").textContent = `Başarı: ${okC} / ${answered} (%${pct})`;
-    $("examSummarySub").textContent = `İstasyon süresi: ${examDurationSec} sn · Ortalama yanıt: ${avgSec} sn/soru`;
-
-    const missed = examResults.filter(r => !r.ok);
-    const missList = $("examMissList");
-    if (!missed.length) {
-      missList.innerHTML = `<div style="color:var(--green); font-weight:700; padding:8px 0;">Tebrikler, yanlış veya süresi dolan soru yok!</div>`;
-      $("examReviewWrongBtn").classList.add("hidden");
-    } else {
-      $("examReviewWrongBtn").classList.remove("hidden");
-      missList.innerHTML = missed
-        .map(m => `
-          <div class="exam-miss-item">
-            <img src="media/${escHtml(m.card.im)}" alt="">
-            <div style="min-width:0; flex:1;">
-              <div style="font-weight:700; color:var(--green); font-size:14px;">${escHtml(m.card.la)}</div>
-              <div style="font-size:12px; color:var(--muted);">
-                ${m.timedOut ? "Süre doldu" : "Yanlış"}${m.typed ? ` · Yazılan: "${escHtml(m.typed)}"` : ""} · ${escHtml(m.card.ti)}
-              </div>
-            </div>
-          </div>
-        `)
-        .join("");
+    // Record SRS / progress only now at the end of the exam
+    for (const r of examResults) {
+      if (!r.selfPending) {
+        if (r.ok) sessionOk++; else sessionBad++;
+        Mem.recordCheck(r.card.id, r.ok);
+      }
     }
+    updateStats();
+    renderExamKarne();
     examResultModal.classList.remove("hidden");
   }
 
@@ -1517,7 +1938,6 @@
     e.preventDefault();
     checkAnswer(false);
   };
-  checkBtn.onclick = () => checkAnswer(false);
   hintBtn.onclick = showHint;
   typeRevealBtn.onclick = () => checkAnswer(true);
   quickRevealBtn.onclick = () => checkAnswer(false);
