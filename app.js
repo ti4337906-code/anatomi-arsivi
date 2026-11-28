@@ -34,13 +34,26 @@
 
   let prefs = {
     typingMode: true,
-    autoFocus: !isTouchDevice
+    autoFocus: !isTouchDevice,
+    hideOthers: false
   };
   try {
     const saved = JSON.parse(localStorage.getItem(PREFS_KEY) || "{}");
     if (typeof saved.typingMode === "boolean") prefs.typingMode = saved.typingMode;
     if (typeof saved.autoFocus === "boolean") prefs.autoFocus = saved.autoFocus;
+    if (typeof saved.hideOthers === "boolean") prefs.hideOthers = saved.hideOthers;
   } catch (e) {}
+
+  const CLINICAL_NOTES = window.ANATOMI_CLINICAL_NOTES || {};
+  function getClinicalNote(la) {
+    const clean = norm((la || "").replace(/\([^)]*\)/g, " "));
+    if (CLINICAL_NOTES[clean]) return CLINICAL_NOTES[clean];
+    const noSide = norm(clean.replace(/\b(dextra|dexter|dextrum|dextri|sinistra|sinister|sinistrum|sinistri)\b/g, ""));
+    if (CLINICAL_NOTES[noSide]) return CLINICAL_NOTES[noSide];
+    const singular = clean.replace(/^arteriae\b/, "arteria").replace(/^venae\b/, "vena").replace(/^nervi\b/, "nervus");
+    if (CLINICAL_NOTES[singular]) return CLINICAL_NOTES[singular];
+    return "";
+  }
 
   function savePrefs() {
     try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch (e) {}
@@ -532,31 +545,38 @@
     const boxes = card.boxes || [];
     const t = card.tidx || 0;
     const hitPad = Math.max(6, Math.round(Math.min(w, h) * 0.012));
-    const bleedX = card.k === "p" ? Math.max(3, Math.min(8, Math.round(w * 0.007))) : 3;
-    const bleedY = card.k === "p" ? Math.max(1, Math.min(3, Math.round(h * 0.002))) : 2;
+    const bleedX = card.k === "p" ? Math.max(3, Math.min(7, Math.round(w * 0.006))) : 2;
+    const bleedY = card.k === "p" ? Math.max(1, Math.min(3, Math.round(h * 0.002))) : 1;
     const rightEdgeSnap = Math.max(24, Math.round(w * 0.03));
 
     function padBox(b) {
-      const x1 = Math.max(0, b[0] - bleedX);
-      const y1 = Math.max(0, b[1] - bleedY);
-      let x2 = Math.min(w, b[2] + bleedX);
-      if (card.k === "p" && b[0] > w * 0.72 && b[2] >= w - rightEdgeSnap) {
+      const bw0 = b[2] - b[0];
+      const bh0 = b[3] - b[1];
+      // Only pad small margin/number boxes; keep large on-tissue boxes tight so they never cover anatomy
+      const isSmallMarginBox = card.k === "p" && bw0 < 50 && bh0 < 42;
+      const bxPad = isSmallMarginBox ? bleedX : 0;
+      const byPad = isSmallMarginBox ? bleedY : 0;
+      const x1 = Math.max(0, b[0] - bxPad);
+      const y1 = Math.max(0, b[1] - byPad);
+      let x2 = Math.min(w, b[2] + bxPad);
+      if (isSmallMarginBox && b[0] > w * 0.72 && b[2] >= w - rightEdgeSnap) {
         x2 = w;
       }
-      const y2 = Math.min(h, b[3] + bleedY);
+      const y2 = Math.min(h, b[3] + byPad);
       return [x1, y1, Math.max(8, x2 - x1), Math.max(8, y2 - y1)];
     }
 
     if (!isBack) {
-      // Draw inactive yellow boxes first so active red target box always renders sharply on top
-      boxes.forEach((b, i) => {
-        if (i === t) return;
-        const [bx, by, bw, bh] = padBox(b);
-        s += `<g class="io-box-hit" data-box-idx="${i}">`;
-        s += `<rect x="${bx - hitPad}" y="${by - hitPad}" width="${bw + hitPad * 2}" height="${bh + hitPad * 2}" fill="transparent"/>`;
-        s += `<rect class="vis-box" x="${bx}" y="${by}" width="${bw}" height="${bh}" fill="#f5cc47" fill-opacity="1" stroke="#2b2100" stroke-width="1.5" vector-effect="non-scaling-stroke" shape-rendering="crispEdges"/>`;
-        s += `</g>`;
-      });
+      if (!prefs.hideOthers) {
+        boxes.forEach((b, i) => {
+          if (i === t) return;
+          const [bx, by, bw, bh] = padBox(b);
+          s += `<g class="io-box-hit" data-box-idx="${i}">`;
+          s += `<rect x="${bx - hitPad}" y="${by - hitPad}" width="${bw + hitPad * 2}" height="${bh + hitPad * 2}" fill="transparent"/>`;
+          s += `<rect class="vis-box" x="${bx}" y="${by}" width="${bw}" height="${bh}" fill="#f5cc47" fill-opacity="1" stroke="#2b2100" stroke-width="1.5" vector-effect="non-scaling-stroke" shape-rendering="crispEdges"/>`;
+          s += `</g>`;
+        });
+      }
       if (boxes[t]) {
         const [bx, by, bw, bh] = padBox(boxes[t]);
         s += `<g class="io-box-hit" data-box-idx="${t}">`;
@@ -567,17 +587,10 @@
         s += `</g>`;
       }
     } else {
-      boxes.forEach((b, i) => {
-        if (i === t) return;
-        const [bx, by, bw, bh] = padBox(b);
-        s += `<g class="io-box-hit" data-box-idx="${i}">`;
-        s += `<rect x="${bx - hitPad}" y="${by - hitPad}" width="${bw + hitPad * 2}" height="${bh + hitPad * 2}" fill="transparent"/>`;
-        s += `<rect class="vis-box" x="${bx}" y="${by}" width="${bw}" height="${bh}" fill="#f5cc47" fill-opacity="0.16" stroke="#c99a00" stroke-opacity="0.75" stroke-width="1.25" vector-effect="non-scaling-stroke" shape-rendering="crispEdges"/>`;
-        s += `</g>`;
-      });
+      // Hollow crisp green frame only on reveal so underlying anatomy stays 100% clear
       if (boxes[t]) {
         const [bx, by, bw, bh] = padBox(boxes[t]);
-        s += `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" fill="#2ea043" fill-opacity="0.14" stroke="#2ea043" stroke-width="2.5" vector-effect="non-scaling-stroke" shape-rendering="crispEdges"/>`;
+        s += `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" fill="none" stroke="#2ea043" stroke-width="2.5" vector-effect="non-scaling-stroke" shape-rendering="crispEdges"/>`;
       }
     }
     return s + "</svg>";
@@ -746,21 +759,28 @@
     cardTitle.textContent = getSectionTitle(c.sec);
     cardSrc.textContent = c.sr;
 
+    svgLayer.classList.remove("peeking");
     fitActiveWraps();
     cardImg.src = "media/" + c.im;
     svgLayer.innerHTML = buildSvg(c, false);
+
+    const peekBtn = $("peekBtn");
+    const hideOthersBtn = $("hideOthersBtn");
+    if (hideOthersBtn) hideOthersBtn.classList.toggle("pill-active", !!prefs.hideOthers);
 
     if (examActive) {
       boxPickerWrap.classList.add("hidden");
       hintBtn.classList.add("hidden");
       typeRevealBtn.classList.add("hidden");
       prevBtn.classList.add("hidden");
+      if (peekBtn) peekBtn.classList.add("hidden");
       nextBtn.textContent = idx + 1 >= queue.length ? "Sınavı Bitir →" : "Sonraki İstasyon →";
       startStationTimer();
     } else {
       hintBtn.classList.remove("hidden");
       typeRevealBtn.classList.remove("hidden");
       prevBtn.classList.remove("hidden");
+      if (peekBtn) peekBtn.classList.remove("hidden");
       nextBtn.textContent = "Sonraki →";
       renderBoxPicker(c);
     }
@@ -852,10 +872,23 @@
 
     updateStats();
     updateRatingLabels(c.id);
+    svgLayer.classList.remove("peeking");
     svgLayer.innerHTML = buildSvg(c, true);
     if (!examActive) renderBoxPicker(c);
     latinOut.textContent = c.la;
     notesOut.textContent = c.no || "";
+    const clinicalOut = $("clinicalOut");
+    const clinicalText = $("clinicalText");
+    if (clinicalOut && clinicalText) {
+      const clin = getClinicalNote(c.la);
+      if (clin) {
+        clinicalText.textContent = clin;
+        clinicalOut.classList.remove("hidden");
+      } else {
+        clinicalText.textContent = "";
+        clinicalOut.classList.add("hidden");
+      }
+    }
     resultBox.classList.remove("hidden");
 
     const rateRowEl = resultBox.querySelector(".rate-row");
@@ -964,7 +997,7 @@
       if (stF === "new" && (progress[c.id] === "ok" || progress[c.id] === "wrong")) return false;
       if (stF === "star" && (c.st || 0) < 1) return false;
       if (!q) return true;
-      return norm(c.la).includes(q) || norm(c.ti).includes(q) || norm(c.sr).includes(q);
+      return norm(c.la).includes(q) || norm(c.ti).includes(q) || norm(c.sr).includes(q) || norm(getClinicalNote(c.la)).includes(q);
     });
 
     const visible = filtered.slice(0, listLimit);
@@ -978,10 +1011,11 @@
             ? `<span class="g-status wrong">Tekrar</span>`
             : "";
         const starHtml = (c.st || 0) >= 1 ? `<span class="star-badge ${(c.st || 0) >= 6 ? "super" : ""}">★×${c.st}</span>` : "";
+        const clinHtml = getClinicalNote(c.la) ? `<span class="srs-badge">🏥 Klinik</span>` : "";
         return `
           <div class="g-item" data-id="${escHtml(c.id)}">
             <img loading="lazy" src="media/${escHtml(c.im)}" alt="${escHtml(c.la)}">
-            <div style="display:flex; gap:4px; flex-wrap:wrap;">${stHtml}${starHtml}</div>
+            <div style="display:flex; gap:4px; flex-wrap:wrap;">${stHtml}${starHtml}${clinHtml}</div>
             <div class="g-latin">${escHtml(c.la)}</div>
             <div class="g-sub">${escHtml(c.ti)} · ${escHtml(c.sr)}</div>
           </div>
@@ -1493,6 +1527,34 @@
     if (queue.length) renderBoxPicker(queue[idx]);
     if (isListMode) renderGallery();
   });
+
+  const hideOthersBtn = $("hideOthersBtn");
+  if (hideOthersBtn) {
+    hideOthersBtn.classList.toggle("pill-active", !!prefs.hideOthers);
+    hideOthersBtn.onclick = () => {
+      prefs.hideOthers = !prefs.hideOthers;
+      savePrefs();
+      hideOthersBtn.classList.toggle("pill-active", prefs.hideOthers);
+      if (queue.length) {
+        svgLayer.innerHTML = buildSvg(queue[idx], revealed);
+        if (isFullscreen) fsSvgLayer.innerHTML = buildSvg(queue[idx], revealed);
+      }
+    };
+  }
+
+  const peekBtn = $("peekBtn");
+  if (peekBtn) {
+    const startPeek = e => {
+      if (examActive || revealed) return;
+      e.preventDefault();
+      svgLayer.classList.add("peeking");
+    };
+    const endPeek = () => svgLayer.classList.remove("peeking");
+    peekBtn.addEventListener("pointerdown", startPeek);
+    peekBtn.addEventListener("pointerup", endPeek);
+    peekBtn.addEventListener("pointercancel", endPeek);
+    peekBtn.addEventListener("pointerleave", endPeek);
+  }
 
   applyFilter(false, urlIm || null);
   if (params.get("exam") === "1") {

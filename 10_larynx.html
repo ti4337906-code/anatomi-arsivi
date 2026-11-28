@@ -76,8 +76,11 @@
           </div>
         </div>
       </div>
-      <div class="zoom-bar-inline">
-        <span class="zoom-bar-hint">Çift dokun / kıstır ile yakınlaştır · Sarı kutuya dokunarak seç</span>
+      <div class="zoom-bar-inline" style="flex-wrap:wrap;">
+        <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+          <button type="button" class="sm" id="hideOthersBtn" title="Diğer sarı kutuları gizle">Sadece Hedef</button>
+          <button type="button" class="sm" id="peekBtn" title="Basılı tutup kutunun altındaki yapıyı gör">👁️ Altını Gör</button>
+        </div>
         <div class="zoom-toolbar">
           <button type="button" id="zoomOutBtn" aria-label="Uzaklaştır">−</button>
           <button type="button" id="zoomResetBtn" aria-label="Sıfırla"><span class="zoom-label" id="zoomLabel">100%</span></button>
@@ -120,6 +123,10 @@
         <div class="diff-box" id="diffOut"></div>
         <div class="latin-reveal" id="latinOut"></div>
         <div class="notes-reveal" id="notesOut"></div>
+        <div class="clinical-box hidden" id="clinicalOut">
+          <div class="clinical-box-head">🏥 Klinik &amp; Teorik Sınav Notu</div>
+          <div id="clinicalText"></div>
+        </div>
         <div class="rate-row">
           <button type="button" class="bad" data-rate="again"><span>1 · Tekrar</span><span class="rate-sub">10 dk</span></button>
           <button type="button" class="warn" data-rate="hard"><span>2 · Zor</span><span class="rate-sub">12 saat</span></button>
@@ -198,6 +205,7 @@
 </div>
 
 <script src="cards_data.js"></script>
+<script src="clinical_notes.js"></script>
 <script src="srs_sync.js"></script>
 <script>
 window.STUDY_CONFIG = {"title": "10 Larynx", "sectionSlug": "10_larynx", "defaultKind": "panel", "pageMode": "atlas"};
