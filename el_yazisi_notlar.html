@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0d1117">
+<title>El Yazısı Notlar (Ayrı Bölüm) — Anatomi Image Occlusion</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="app-header">
+  <div class="header-top">
+    <div class="title-grp">
+      <a class="back-link" href="index.html">← Bölümler</a>
+      <h1>El Yazısı Notlar (Ayrı Bölüm)</h1>
+    </div>
+    <div class="header-actions">
+      <div class="seg-toggle" title="İstediğiniz zaman yazma modunu seçin">
+        <button type="button" class="seg-btn active" id="writeModeBtn">Yazarak</button>
+        <button type="button" class="seg-btn fast" id="fastModeBtn">Yazmasız</button>
+      </div>
+    </div>
+  </div>
+  <div class="controls-bar">
+    <select id="typeFilter" aria-label="Kart Türü">
+      <option value="panel">Görseller / Atlas (El Yazısı Hariç)</option>
+      <option value="highyield">★ En Önemliler (Çok Çıkanlar)</option>
+      <option value="top">★ Süper Çok Çıkanlar (6+ Yıldız)</option>
+      <option value="due">🧠 Bugün Tekrar (Hafıza Kuyruğu)</option>
+      <option value="unlearned">Öğrenilmemişler</option>
+      <option value="wrong">Sadece Yanlışlar / Tekrar</option>
+      <option value="note">Sadece El Yazısı Notlar</option>
+      <option value="all">Tümü (Görsel + Not)</option>
+    </select>
+    <select id="secFilter" aria-label="Bölüm Filtresi">
+      <option value="">Tüm Bölümler</option>
+    </select>
+    <button type="button" id="shuffleBtn">Karıştır</button>
+    <button type="button" id="modeBtn">Liste Modu</button>
+    <button type="button" id="syncBtn">🔗 Sync</button>
+    <button type="button" id="guideBtn">❓ Rehber</button>
+    <button type="button" id="resetBtn">Sıfırla</button>
+  </div>
+</header>
+
+<main class="study-main">
+  <div class="stats-bar">
+    <button type="button" class="counter-btn" id="counterBtn">Kart 0 / 0 ▾</button>
+    <span id="scoreText">Doğru: 0 · Yanlış: 0 · Öğrenilen: 0</span>
+  </div>
+  <div class="progress-track"><div class="progress-fill" id="progFill"></div></div>
+
+  <div id="studyView" class="study-grid">
+    <section class="visual-pane">
+      <div class="card-meta">
+        <div class="card-title-wrap">
+          <span class="kind-badge atlas" id="cardKindBadge">Atlas / Görsel</span>
+          <span class="star-badge hidden" id="cardStarBadge">★ Çok Çıkan</span>
+          <span class="srs-badge hidden" id="cardSrsBadge"></span>
+          <span class="card-title" id="cardTitle"></span>
+        </div>
+        <span class="card-src" id="cardSrc"></span>
+      </div>
+
+      <div class="io-stage-outer">
+        <div class="io-stage" id="ioStage">
+          <div class="io-zoom-canvas" id="ioZoomCanvas">
+            <div class="io-wrap" id="ioWrap">
+              <img id="cardImg" src="" alt="Anatomi Görseli">
+              <div class="io-layer" id="svgLayer"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="zoom-bar-inline">
+        <span class="zoom-bar-hint">Çift dokun / kıstır ile yakınlaştır · Sarı kutuya dokunarak seç</span>
+        <div class="zoom-toolbar">
+          <button type="button" id="zoomOutBtn" aria-label="Uzaklaştır">−</button>
+          <button type="button" id="zoomResetBtn" aria-label="Sıfırla"><span class="zoom-label" id="zoomLabel">100%</span></button>
+          <button type="button" id="zoomInBtn" aria-label="Yakınlaştır">+</button>
+          <button type="button" id="expandBtn" aria-label="Tam Ekran">⛶</button>
+        </div>
+      </div>
+
+      <div class="box-picker-wrap hidden" id="boxPickerWrap">
+        <div class="box-picker-head">
+          <span id="boxPickerHint"></span>
+        </div>
+        <div class="box-chips" id="boxChips"></div>
+      </div>
+    </section>
+
+    <aside class="control-pane">
+      <div class="mode-strip">
+        <span class="mode-strip-label">Çalışma Şekli</span>
+        <span style="font-size:12px; color:var(--muted);">Sarı kutuya veya numaraya dokunarak hedef seçebilirsiniz</span>
+      </div>
+
+      <form class="type-form" id="typeForm" novalidate>
+        <input type="text" id="ansInput" placeholder="Latince terimi yazınız..." enterkeyhint="go" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+        <div class="action-row">
+          <button type="submit" class="primary" id="checkBtn">Kontrol Et</button>
+          <button type="button" id="hintBtn">İpucu</button>
+          <button type="button" id="typeRevealBtn">Göster</button>
+        </div>
+      </form>
+
+      <div class="quick-reveal-wrap hidden" id="quickRevealWrap">
+        <button type="button" class="primary quick-reveal-btn" id="quickRevealBtn">Cevabı Göster</button>
+      </div>
+
+      <div class="hint-box hidden" id="hintBox"></div>
+
+      <div class="result-box hidden" id="resultBox">
+        <div id="statusBadge"></div>
+        <div class="diff-box" id="diffOut"></div>
+        <div class="latin-reveal" id="latinOut"></div>
+        <div class="notes-reveal" id="notesOut"></div>
+        <div class="rate-row">
+          <button type="button" class="bad" data-rate="again"><span>1 · Tekrar</span><span class="rate-sub">10 dk</span></button>
+          <button type="button" class="warn" data-rate="hard"><span>2 · Zor</span><span class="rate-sub">12 saat</span></button>
+          <button type="button" class="good" data-rate="good"><span>3 · İyi</span><span class="rate-sub">1 gün</span></button>
+          <button type="button" class="primary" data-rate="easy"><span>4 · Kolay</span><span class="rate-sub">3 gün</span></button>
+        </div>
+      </div>
+
+      <div class="nav-row">
+        <button type="button" id="prevBtn">← Önceki</button>
+        <button type="button" id="nextBtn">Sonraki →</button>
+      </div>
+
+      <div class="prefs-row">
+        <label class="switch-lbl">
+          <input type="checkbox" id="autoFocusChk">
+          <span>Kart açılınca klavyeyi otomatik aç</span>
+        </label>
+      </div>
+    </aside>
+  </div>
+
+  <div id="listView" class="hidden" style="width:100%;">
+    <div class="list-toolbar">
+      <input type="search" id="searchInput" placeholder="Latince terim, başlık veya sayfa ara (ör. arteria, sayfa 74)...">
+      <select id="statusFilter" aria-label="Durum Filtresi">
+        <option value="all">Tüm Durumlar</option>
+        <option value="star">★ Çok Çıkanlar</option>
+        <option value="new">Yeni / Çalışılmamış</option>
+        <option value="wrong">Yanlış / Tekrar</option>
+        <option value="ok">Öğrenilmiş</option>
+      </select>
+    </div>
+    <div class="gallery" id="galleryGrid"></div>
+    <div class="load-more-wrap hidden" id="loadMoreWrap">
+      <button type="button" id="loadMoreBtn">Daha Fazla Göster</button>
+    </div>
+  </div>
+</main>
+
+<div class="modal-backdrop hidden" id="fsModal" role="dialog" aria-modal="true">
+  <div class="modal-bar">
+    <span class="modal-bar-title" id="fsTitle">Görsel</span>
+    <div style="display:flex; gap:6px; align-items:center;">
+      <button type="button" class="sm primary" id="fsRevealBtn">Cevabı Göster</button>
+      <button type="button" class="sm" id="fsCloseBtn">Kapat ✕</button>
+    </div>
+  </div>
+  <div class="modal-body">
+    <div class="io-stage" id="fsStage" style="height:100%; width:100%;">
+      <div class="io-zoom-canvas" id="fsZoomCanvas">
+        <div class="io-wrap" id="fsWrap">
+          <img id="fsImg" src="" alt="Tam Ekran Anatomi">
+          <div class="io-layer" id="fsSvgLayer"></div>
+        </div>
+      </div>
+    </div>
+    <div class="zoom-toolbar floating">
+      <button type="button" id="fsZoomOutBtn">−</button>
+      <button type="button" id="fsZoomResetBtn"><span class="zoom-label" id="fsZoomLabel">100%</span></button>
+      <button type="button" id="fsZoomInBtn">+</button>
+    </div>
+  </div>
+  <div class="hidden" id="fsAnswerBanner" style="padding:10px 14px; background:var(--surface); border-top:1px solid var(--border); text-align:center; font-weight:700; color:var(--green); font-size:17px;"></div>
+</div>
+
+<div class="dialog-backdrop hidden" id="jumpDialog" role="dialog" aria-modal="true">
+  <div class="dialog-card">
+    <h3>Karta Git</h3>
+    <input type="number" id="jumpInput" min="1" placeholder="Kart numarası...">
+    <div style="display:flex; gap:8px; justify-content:flex-end;">
+      <button type="button" id="jumpCancelBtn">Vazgeç</button>
+      <button type="button" class="primary" id="jumpGoBtn">Git</button>
+    </div>
+  </div>
+</div>
+
+<script src="cards_data.js"></script>
+<script src="srs_sync.js"></script>
+<script>
+window.STUDY_CONFIG = {"title": "El Yazısı Notlar (Ayrı Bölüm)", "sectionSlug": null, "defaultKind": "note", "pageMode": "notes"};
+</script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,1050 @@
+(function () {
+  "use strict";
+
+  const CFG = window.STUDY_CONFIG || {
+    title: "Tüm Bölümler",
+    sectionSlug: null,
+    defaultKind: "panel",
+    pageMode: "atlas"
+  };
+
+  const ALL_RAW = window.ANATOMI_CARDS || [];
+  const Mem = window.AnatMemory;
+  const PREFS_KEY = "anat_io_prefs_v1";
+
+  const SECTIONS = [
+    { slug: "01_cor_et_pericardium", title: "01 Cor et Pericardium" },
+    { slug: "02_arteriae_capitis_et_colli", title: "02 Arteriae Capitis et Colli" },
+    { slug: "03_arteriae_thoracis_et_membri_superioris", title: "03 Arteriae Thoracis et Membri Superioris" },
+    { slug: "04_arteriae_abdominis_et_vena_portae", title: "04 Arteriae Abdominis et Vena Portae" },
+    { slug: "05_vasa_pelvis", title: "05 Vasa Pelvis" },
+    { slug: "06_vasa_membri_inferioris", title: "06 Vasa Membri Inferioris" },
+    { slug: "07_venae_capitis_colli_et_thoracis", title: "07 Venae Capitis Colli et Thoracis" },
+    { slug: "08_cavitas_nasi_et_sinus_paranasales", title: "08 Cavitas Nasi et Sinus Paranasales" },
+    { slug: "09_mediastinum_et_paries_thoracis", title: "09 Mediastinum et Paries Thoracis" },
+    { slug: "10_larynx", title: "10 Larynx" },
+    { slug: "11_trachea_et_pulmones", title: "11 Trachea et Pulmones" },
+    { slug: "12_hepar", title: "12 Hepar" },
+    { slug: "13_paries_abdominis", title: "13 Paries Abdominis" }
+  ];
+
+  const isTouchDevice =
+    (typeof window !== "undefined" &&
+      ("ontouchstart" in window || navigator.maxTouchPoints > 0 || window.matchMedia("(pointer: coarse)").matches));
+
+  let prefs = {
+    typingMode: true,
+    autoFocus: !isTouchDevice
+  };
+  try {
+    const saved = JSON.parse(localStorage.getItem(PREFS_KEY) || "{}");
+    if (typeof saved.typingMode === "boolean") prefs.typingMode = saved.typingMode;
+    if (typeof saved.autoFocus === "boolean") prefs.autoFocus = saved.autoFocus;
+  } catch (e) {}
+
+  function savePrefs() {
+    try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch (e) {}
+  }
+
+  function norm(s) {
+    return (s || "").trim().toLowerCase().replace(/\s+/g, " ");
+  }
+
+  function escHtml(s) {
+    return (s || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function matchesLatin(typed, target) {
+    const nt = norm(typed);
+    if (!nt) return false;
+    const nl = norm(target);
+    if (nt === nl) return true;
+    if (nl.includes("(")) {
+      const stripped = norm(nl.replace(/\([^)]*\)/g, " "));
+      if (stripped && nt === stripped) return true;
+      const m = nl.match(/\(([^)]+)\)/);
+      if (m && norm(m[1]) === nt) return true;
+    }
+    return false;
+  }
+
+  function charDiff(typed, target) {
+    const a = Array.from(typed);
+    const b = Array.from(target);
+    const m = a.length;
+    const n = b.length;
+    const dp = Array.from({ length: m + 1 }, () => new Int16Array(n + 1));
+    for (let i = 1; i <= m; i++) {
+      for (let j = 1; j <= n; j++) {
+        dp[i][j] =
+          a[i - 1].toLowerCase() === b[j - 1].toLowerCase()
+            ? dp[i - 1][j - 1] + 1
+            : Math.max(dp[i - 1][j], dp[i][j - 1]);
+      }
+    }
+    let i = m;
+    let j = n;
+    const res = [];
+    while (i > 0 || j > 0) {
+      if (i > 0 && j > 0 && a[i - 1].toLowerCase() === b[j - 1].toLowerCase()) {
+        res.push({ t: "ok", c: b[j - 1] });
+        i--;
+        j--;
+      } else if (j > 0 && (i === 0 || dp[i][j - 1] >= dp[i - 1][j])) {
+        res.push({ t: "miss", c: b[j - 1] });
+        j--;
+      } else {
+        res.push({ t: "bad", c: a[i - 1] });
+        i--;
+      }
+    }
+    res.reverse();
+    return res
+      .map(x => `<span class="ch-${x.t}">${escHtml(x.c === " " ? "\u00A0" : x.c)}</span>`)
+      .join("");
+  }
+
+  const CARDS_BY_IM = new Map();
+  for (const c of ALL_RAW) {
+    if (!CARDS_BY_IM.has(c.im)) CARDS_BY_IM.set(c.im, []);
+    CARDS_BY_IM.get(c.im).push(c);
+  }
+
+  let queue = [];
+  let idx = 0;
+  let revealed = false;
+  let hintLevel = 0;
+  let sessionOk = 0;
+  let sessionBad = 0;
+  let isListMode = false;
+  let isShuffled = false;
+  let listLimit = 80;
+  let isFullscreen = false;
+
+  const $ = id => document.getElementById(id);
+  const typeFilter = $("typeFilter");
+  const secFilter = $("secFilter");
+  const shuffleBtn = $("shuffleBtn");
+  const modeBtn = $("modeBtn");
+  const syncBtn = $("syncBtn");
+  const guideBtn = $("guideBtn");
+  const resetBtn = $("resetBtn");
+  const writeModeBtn = $("writeModeBtn");
+  const fastModeBtn = $("fastModeBtn");
+  const autoFocusChk = $("autoFocusChk");
+
+  const counterBtn = $("counterBtn");
+  const scoreText = $("scoreText");
+  const progFill = $("progFill");
+
+  const studyView = $("studyView");
+  const listView = $("listView");
+  const cardKindBadge = $("cardKindBadge");
+  const cardStarBadge = $("cardStarBadge");
+  const cardSrsBadge = $("cardSrsBadge");
+  const cardTitle = $("cardTitle");
+  const cardSrc = $("cardSrc");
+
+  const ioStage = $("ioStage");
+  const ioZoomCanvas = $("ioZoomCanvas");
+  const ioWrap = $("ioWrap");
+  const cardImg = $("cardImg");
+  const svgLayer = $("svgLayer");
+  const zoomLabel = $("zoomLabel");
+
+  const boxPickerWrap = $("boxPickerWrap");
+  const boxPickerHint = $("boxPickerHint");
+  const boxChips = $("boxChips");
+
+  const typeForm = $("typeForm");
+  const ansInput = $("ansInput");
+  const checkBtn = $("checkBtn");
+  const hintBtn = $("hintBtn");
+  const typeRevealBtn = $("typeRevealBtn");
+  const quickRevealWrap = $("quickRevealWrap");
+  const quickRevealBtn = $("quickRevealBtn");
+  const hintBox = $("hintBox");
+
+  const resultBox = $("resultBox");
+  const statusBadge = $("statusBadge");
+  const diffOut = $("diffOut");
+  const latinOut = $("latinOut");
+  const notesOut = $("notesOut");
+
+  const prevBtn = $("prevBtn");
+  const nextBtn = $("nextBtn");
+
+  const searchInput = $("searchInput");
+  const statusFilter = $("statusFilter");
+  const galleryGrid = $("galleryGrid");
+  const loadMoreWrap = $("loadMoreWrap");
+  const loadMoreBtn = $("loadMoreBtn");
+
+  const fsModal = $("fsModal");
+  const fsTitle = $("fsTitle");
+  const fsStage = $("fsStage");
+  const fsZoomCanvas = $("fsZoomCanvas");
+  const fsWrap = $("fsWrap");
+  const fsImg = $("fsImg");
+  const fsSvgLayer = $("fsSvgLayer");
+  const fsZoomLabel = $("fsZoomLabel");
+  const fsRevealBtn = $("fsRevealBtn");
+  const fsAnswerBanner = $("fsAnswerBanner");
+
+  const jumpDialog = $("jumpDialog");
+  const jumpInput = $("jumpInput");
+  const jumpGoBtn = $("jumpGoBtn");
+  const jumpCancelBtn = $("jumpCancelBtn");
+
+  if (secFilter) {
+    if (CFG.sectionSlug) {
+      secFilter.classList.add("hidden");
+    } else {
+      SECTIONS.forEach(s => {
+        const opt = document.createElement("option");
+        opt.value = s.slug;
+        opt.textContent = s.title;
+        secFilter.appendChild(opt);
+      });
+    }
+  }
+
+  const params = new URLSearchParams(window.location.search);
+  const urlSec = params.get("sec");
+  const urlFilter = params.get("filter");
+  const urlIm = params.get("im");
+
+  if (typeFilter) {
+    if (urlFilter && Array.from(typeFilter.options).some(o => o.value === urlFilter)) {
+      typeFilter.value = urlFilter;
+    } else {
+      typeFilter.value = CFG.defaultKind || "panel";
+    }
+  }
+  if (secFilter && !CFG.sectionSlug && urlSec) {
+    secFilter.value = urlSec;
+  }
+
+  function getScopeCards() {
+    const activeSec = CFG.sectionSlug || (secFilter ? secFilter.value : "");
+    return ALL_RAW.filter(c => !activeSec || c.sec === activeSec);
+  }
+
+  function getBaseKindPool(scopeCards) {
+    const f = typeFilter ? typeFilter.value : (CFG.defaultKind || "panel");
+    if (f === "panel") return scopeCards.filter(c => c.k === "p");
+    if (f === "note") return scopeCards.filter(c => c.k === "n");
+    if (f === "all") return scopeCards;
+    if (CFG.pageMode === "notes") return scopeCards.filter(c => c.k === "n");
+    return scopeCards.filter(c => c.k === "p");
+  }
+
+  function applyFilter(shuffle = false, keepImage = null) {
+    isShuffled = shuffle;
+    const progress = Mem.getProgress();
+    const now = Date.now();
+    const scope = getScopeCards();
+    const basePool = getBaseKindPool(scope);
+    const f = typeFilter ? typeFilter.value : (CFG.defaultKind || "panel");
+
+    queue = basePool.filter(c => {
+      if (f === "wrong") return progress[c.id] === "wrong";
+      if (f === "unlearned") return progress[c.id] !== "ok";
+      if (f === "highyield") return (c.st || 0) >= 1;
+      if (f === "top") return (c.st || 0) >= 6;
+      if (f === "due") return Mem.isDue(c.id, now);
+      return true;
+    });
+
+    if (f === "highyield" || f === "top") {
+      // Show highest-star structures first when sequential
+      queue.sort((a, b) => (b.st || 0) - (a.st || 0));
+    }
+
+    if (shuffle) {
+      for (let i = queue.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [queue[i], queue[j]] = [queue[j], queue[i]];
+      }
+      if (shuffleBtn) shuffleBtn.classList.add("pill-active");
+    } else {
+      if (shuffleBtn) shuffleBtn.classList.remove("pill-active");
+    }
+
+    idx = 0;
+    if (keepImage) {
+      const found = queue.findIndex(c => c.im === keepImage);
+      if (found >= 0) idx = found;
+    }
+
+    listLimit = 80;
+    renderCard();
+    if (isListMode) renderGallery();
+  }
+
+  function updateStats() {
+    const progress = Mem.getProgress();
+    const scope = getScopeCards();
+    const pool = getBaseKindPool(scope);
+    const learned = pool.filter(c => progress[c.id] === "ok").length;
+    if (counterBtn) {
+      counterBtn.textContent = queue.length ? `Kart ${idx + 1} / ${queue.length} ▾` : "Kart 0 / 0";
+    }
+    if (scoreText) {
+      scoreText.textContent = `Doğru: ${sessionOk} · Yanlış: ${sessionBad} · Öğrenilen: ${learned}/${pool.length}`;
+    }
+    if (progFill) {
+      progFill.style.width = pool.length ? `${((learned * 100) / pool.length).toFixed(1)}%` : "0%";
+    }
+  }
+
+  function syncWritingModeUI() {
+    const isTyping = prefs.typingMode;
+    if (writeModeBtn) writeModeBtn.classList.toggle("active", isTyping);
+    if (fastModeBtn) fastModeBtn.classList.toggle("active", !isTyping);
+    if (autoFocusChk) autoFocusChk.checked = !!prefs.autoFocus;
+
+    if (!revealed && queue.length) {
+      typeForm.classList.toggle("hidden", !isTyping);
+      quickRevealWrap.classList.toggle("hidden", isTyping);
+    } else if (!queue.length) {
+      typeForm.classList.add("hidden");
+      quickRevealWrap.classList.add("hidden");
+    }
+  }
+
+  // ---------- Zoom & Pan Controller ----------
+  function createZoomController(stageEl, canvasEl, wrapEl, labelEl, onTapNoDrag) {
+    let scale = 1;
+    let tx = 0;
+    let ty = 0;
+    let lastTapTime = 0;
+    let pointers = new Map();
+    let dragStart = null;
+    let pinchStart = null;
+
+    function clampPan() {
+      if (scale <= 1.01) {
+        scale = 1;
+        tx = 0;
+        ty = 0;
+        return;
+      }
+      const sw = stageEl.clientWidth || 300;
+      const sh = stageEl.clientHeight || 300;
+      const maxX = Math.max(40, (wrapEl.offsetWidth * scale - sw) * 0.55 + 40);
+      const maxY = Math.max(40, (wrapEl.offsetHeight * scale - sh) * 0.55 + 40);
+      tx = Math.max(-maxX, Math.min(maxX, tx));
+      ty = Math.max(-maxY, Math.min(maxY, ty));
+    }
+
+    function applyTransform(animate = false) {
+      clampPan();
+      canvasEl.style.transition = animate ? "transform 0.18s ease-out" : "none";
+      canvasEl.style.transform = `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0) scale(${scale.toFixed(3)})`;
+      stageEl.classList.toggle("zoomed", scale > 1.01);
+      if (labelEl) labelEl.textContent = `${Math.round(scale * 100)}%`;
+    }
+
+    function setZoom(nextScale, animate = true) {
+      scale = Math.max(1, Math.min(4, nextScale));
+      if (scale === 1) {
+        tx = 0;
+        ty = 0;
+      }
+      applyTransform(animate);
+    }
+
+    function reset(animate = false) {
+      scale = 1;
+      tx = 0;
+      ty = 0;
+      applyTransform(animate);
+    }
+
+    function getDist(p1, p2) {
+      return Math.hypot(p2.x - p1.x, p2.y - p1.y);
+    }
+
+    stageEl.addEventListener("pointerdown", e => {
+      if (e.button !== 0 && e.pointerType === "mouse") return;
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pointers.size === 1) {
+        dragStart = {
+          x: e.clientX,
+          y: e.clientY,
+          tx,
+          ty,
+          moved: 0,
+          target: e.target
+        };
+        pinchStart = null;
+      } else if (pointers.size === 2) {
+        const pts = Array.from(pointers.values());
+        pinchStart = { dist: getDist(pts[0], pts[1]), scale };
+        dragStart = null;
+      }
+    });
+
+    stageEl.addEventListener("pointermove", e => {
+      if (!pointers.has(e.pointerId)) return;
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (pointers.size === 2 && pinchStart) {
+        e.preventDefault();
+        const pts = Array.from(pointers.values());
+        const d = getDist(pts[0], pts[1]);
+        if (pinchStart.dist > 5) {
+          scale = Math.max(1, Math.min(4, pinchStart.scale * (d / pinchStart.dist)));
+          applyTransform(false);
+        }
+      } else if (pointers.size === 1 && dragStart) {
+        const dx = e.clientX - dragStart.x;
+        const dy = e.clientY - dragStart.y;
+        dragStart.moved = Math.max(dragStart.moved, Math.hypot(dx, dy));
+        if (scale > 1.01) {
+          e.preventDefault();
+          tx = dragStart.tx + dx;
+          ty = dragStart.ty + dy;
+          applyTransform(false);
+        }
+      }
+    });
+
+    function onPointerEnd(e) {
+      const hadOne = pointers.size === 1 && dragStart;
+      const moved = dragStart ? dragStart.moved : 999;
+      const target = dragStart ? dragStart.target : null;
+      pointers.delete(e.pointerId);
+
+      if (pointers.size < 2) pinchStart = null;
+      if (pointers.size === 0) {
+        if (hadOne && moved < 9) {
+          const hitEl = target && target.closest ? target.closest("[data-box-idx]") : null;
+          if (hitEl && onTapNoDrag) {
+            onTapNoDrag(Number(hitEl.dataset.boxIdx));
+            dragStart = null;
+            return;
+          }
+          const now = Date.now();
+          if (now - lastTapTime < 280) {
+            lastTapTime = 0;
+            if (scale > 1.05) {
+              setZoom(1, true);
+            } else {
+              const rect = stageEl.getBoundingClientRect();
+              const ox = (e.clientX - rect.left - rect.width / 2) * -0.8;
+              const oy = (e.clientY - rect.top - rect.height / 2) * -0.8;
+              scale = 2.2;
+              tx = ox;
+              ty = oy;
+              applyTransform(true);
+            }
+          } else {
+            lastTapTime = now;
+          }
+        }
+        dragStart = null;
+      }
+    }
+
+    stageEl.addEventListener("pointerup", onPointerEnd);
+    stageEl.addEventListener("pointercancel", onPointerEnd);
+
+    stageEl.addEventListener(
+      "wheel",
+      e => {
+        if (e.ctrlKey || stageEl === fsStage) {
+          e.preventDefault();
+          const delta = e.deltaY < 0 ? 0.25 : -0.25;
+          setZoom(scale + delta, false);
+        }
+      },
+      { passive: false }
+    );
+
+    return {
+      getScale: () => scale,
+      zoomIn: () => setZoom(scale + 0.5, true),
+      zoomOut: () => setZoom(scale - 0.5, true),
+      reset
+    };
+  }
+
+  function fitImageWrap(stageEl, wrapEl, card, maxHRatio) {
+    if (!card || !card.sz) return;
+    const [w, h] = card.sz;
+    const availW = Math.max(200, (stageEl.clientWidth || 320) - 14);
+    const maxH = Math.max(220, Math.floor(window.innerHeight * maxHRatio));
+    const ratio = w / h;
+    let fitW = availW;
+    let fitH = fitW / ratio;
+    if (fitH > maxH) {
+      fitH = maxH;
+      fitW = fitH * ratio;
+    }
+    wrapEl.style.width = `${Math.round(fitW)}px`;
+    wrapEl.style.height = `${Math.round(fitH)}px`;
+  }
+
+  function fitActiveWraps() {
+    if (!queue.length) return;
+    const c = queue[idx];
+    const isDesktopSplit = window.innerWidth >= 960;
+    fitImageWrap(ioStage, ioWrap, c, isDesktopSplit ? 0.64 : 0.39);
+    if (isFullscreen) {
+      fitImageWrap(fsStage, fsWrap, c, 0.8);
+    }
+  }
+
+  window.addEventListener("resize", fitActiveWraps);
+
+  function buildSvg(card, isBack) {
+    const [w, h] = card.sz;
+    let s = `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">`;
+    for (const [x1, y1, x2, y2] of card.hb || []) {
+      s += `<rect x="${x1}" y="${y1}" width="${Math.max(1, x2 - x1)}" height="${Math.max(1, y2 - y1)}" fill="#1c1f24" stroke="#30363d" stroke-width="1"/>`;
+    }
+    const boxes = card.boxes || [];
+    const t = card.tidx || 0;
+    const pad = Math.max(6, Math.round(Math.min(w, h) * 0.012));
+
+    if (!isBack) {
+      boxes.forEach((b, i) => {
+        const [x1, y1, x2, y2] = b;
+        const bw = Math.max(8, x2 - x1);
+        const bh = Math.max(8, y2 - y1);
+        if (i === t) {
+          s += `<g class="io-box-hit" data-box-idx="${i}">`;
+          s += `<rect class="vis-box" x="${x1}" y="${y1}" width="${bw}" height="${bh}" rx="4" ry="4" fill="#e63946" fill-opacity="0.94" stroke="#ffffff" stroke-width="2.5"/>`;
+          const fs = Math.max(11, Math.min(26, Math.floor(Math.min(bw, bh) * 0.65)));
+          s += `<text x="${(x1 + bw / 2).toFixed(1)}" y="${(y1 + bh / 2 + fs * 0.35).toFixed(1)}" text-anchor="middle" font-family="Arial,sans-serif" font-weight="bold" font-size="${fs}" fill="#ffffff">?</text>`;
+          s += `</g>`;
+        } else {
+          s += `<g class="io-box-hit" data-box-idx="${i}">`;
+          s += `<rect x="${x1 - pad}" y="${y1 - pad}" width="${bw + pad * 2}" height="${bh + pad * 2}" fill="transparent"/>`;
+          s += `<rect class="vis-box" x="${x1}" y="${y1}" width="${bw}" height="${bh}" rx="3" ry="3" fill="#f4d35e" fill-opacity="0.90" stroke="#b08900" stroke-width="1.5"/>`;
+          s += `</g>`;
+        }
+      });
+    } else {
+      boxes.forEach((b, i) => {
+        const [x1, y1, x2, y2] = b;
+        const bw = Math.max(8, x2 - x1);
+        const bh = Math.max(8, y2 - y1);
+        if (i === t) {
+          s += `<rect x="${x1}" y="${y1}" width="${bw}" height="${bh}" rx="4" ry="4" fill="#2ecc71" fill-opacity="0.18" stroke="#2ecc71" stroke-width="3"/>`;
+        } else {
+          s += `<g class="io-box-hit" data-box-idx="${i}">`;
+          s += `<rect x="${x1 - pad}" y="${y1 - pad}" width="${bw + pad * 2}" height="${bh + pad * 2}" fill="transparent"/>`;
+          s += `<rect class="vis-box" x="${x1}" y="${y1}" width="${bw}" height="${bh}" rx="3" ry="3" fill="#f4d35e" fill-opacity="0.22" stroke="#f4d35e" stroke-opacity="0.6" stroke-width="1.2"/>`;
+          s += `</g>`;
+        }
+      });
+    }
+    return s + "</svg>";
+  }
+
+  function handleBoxTap(boxIdx) {
+    if (!queue.length) return;
+    const curr = queue[idx];
+    if (curr.k === "p" && boxIdx === (curr.tidx || 0)) {
+      if (!revealed && !prefs.typingMode) {
+        checkAnswer(true);
+      }
+      return;
+    }
+    const siblings = CARDS_BY_IM.get(curr.im) || [];
+    const target = siblings.find(c => (c.tidx || 0) === boxIdx);
+    if (target) {
+      jumpToCardObject(target);
+    }
+  }
+
+  function jumpToCardObject(targetCard) {
+    let qIdx = queue.findIndex(c => c.id === targetCard.id);
+    if (qIdx >= 0) {
+      idx = qIdx;
+    } else {
+      const insertAt = Math.min(queue.length, idx + 1);
+      queue.splice(insertAt, 0, targetCard);
+      idx = insertAt;
+    }
+    renderCard();
+  }
+
+  const mainZoom = createZoomController(ioStage, ioZoomCanvas, ioWrap, zoomLabel, handleBoxTap);
+  const fsZoom = createZoomController(fsStage, fsZoomCanvas, fsWrap, fsZoomLabel, boxIdx => {
+    handleBoxTap(boxIdx);
+    if (isFullscreen && queue.length) {
+      renderFullscreenContent(queue[idx]);
+    }
+  });
+
+  $("zoomInBtn").onclick = () => mainZoom.zoomIn();
+  $("zoomOutBtn").onclick = () => mainZoom.zoomOut();
+  $("zoomResetBtn").onclick = () => mainZoom.reset(true);
+
+  $("fsZoomInBtn").onclick = () => fsZoom.zoomIn();
+  $("fsZoomOutBtn").onclick = () => fsZoom.zoomOut();
+  $("fsZoomResetBtn").onclick = () => fsZoom.reset(true);
+
+  function renderBoxPicker(card) {
+    const progress = Mem.getProgress();
+    const siblings = CARDS_BY_IM.get(card.im) || [];
+    if (siblings.length <= 1) {
+      boxPickerWrap.classList.add("hidden");
+      return;
+    }
+    boxPickerWrap.classList.remove("hidden");
+    boxPickerHint.textContent =
+      card.k === "p"
+        ? `Bu görselde ${siblings.length} etiket var (yazmak istediğin kutuyu seçebilirsin):`
+        : `Bu not sayfasında ${siblings.length} madde var (madde seçebilirsin):`;
+
+    boxChips.innerHTML = siblings
+      .map((s, i) => {
+        const isActive = s.id === card.id;
+        const st = progress[s.id];
+        const cls = isActive ? "active" : st === "ok" ? "ok" : st === "wrong" ? "wrong" : "";
+        const starMark = (s.st || 0) >= 1 ? "★" : "";
+        return `<button type="button" class="box-chip ${cls}" data-cid="${escHtml(s.id)}">${i + 1}${starMark}</button>`;
+      })
+      .join("");
+
+    boxChips.querySelectorAll(".box-chip").forEach(btn => {
+      btn.onclick = () => {
+        const target = siblings.find(s => s.id === btn.dataset.cid);
+        if (target && target.id !== card.id) {
+          jumpToCardObject(target);
+        }
+      };
+    });
+
+    const activeChip = boxChips.querySelector(".box-chip.active");
+    if (activeChip) {
+      const targetLeft = activeChip.offsetLeft - boxChips.clientWidth / 2 + activeChip.offsetWidth / 2;
+      boxChips.scrollLeft = Math.max(0, targetLeft);
+    }
+  }
+
+  function preloadNeighbors() {
+    if (queue.length <= 1) return;
+    const nextC = queue[(idx + 1) % queue.length];
+    const prevC = queue[(idx - 1 + queue.length) % queue.length];
+    if (nextC) {
+      const i1 = new Image();
+      i1.src = "media/" + nextC.im;
+    }
+    if (prevC && prevC.im !== nextC.im) {
+      const i2 = new Image();
+      i2.src = "media/" + prevC.im;
+    }
+  }
+
+  function updateRatingLabels(cardId) {
+    const iv = Mem.previewIntervals(cardId);
+    const map = { again: iv.again, hard: iv.hard, good: iv.good, easy: iv.easy };
+    document.querySelectorAll(".rate-row button").forEach(btn => {
+      const sub = btn.querySelector(".rate-sub");
+      if (sub && map[btn.dataset.rate]) {
+        sub.textContent = map[btn.dataset.rate];
+      }
+    });
+  }
+
+  function renderCard() {
+    updateStats();
+    revealed = false;
+    hintLevel = 0;
+    mainZoom.reset(false);
+
+    resultBox.classList.add("hidden");
+    hintBox.classList.add("hidden");
+    hintBox.textContent = "";
+    ansInput.value = "";
+
+    if (!queue.length) {
+      cardKindBadge.className = "kind-badge hidden";
+      if (cardStarBadge) cardStarBadge.classList.add("hidden");
+      if (cardSrsBadge) cardSrsBadge.classList.add("hidden");
+      cardTitle.textContent = "Bu filtrede kart bulunamadı.";
+      cardSrc.textContent = "";
+      cardImg.removeAttribute("src");
+      svgLayer.innerHTML = "";
+      boxPickerWrap.classList.add("hidden");
+      syncWritingModeUI();
+      return;
+    }
+
+    const c = queue[idx];
+    cardKindBadge.className = "kind-badge " + (c.k === "n" ? "note" : "atlas");
+    cardKindBadge.textContent = c.k === "n" ? "El Yazısı Not" : "Atlas / Görsel";
+
+    if (cardStarBadge) {
+      const st = c.st || 0;
+      if (st >= 6) {
+        cardStarBadge.className = "star-badge super";
+        cardStarBadge.textContent = `★×${st} Süper Çok Çıkan!`;
+      } else if (st >= 1) {
+        cardStarBadge.className = "star-badge";
+        cardStarBadge.textContent = `★×${st} Çok Çıkan Yapı`;
+      } else {
+        cardStarBadge.className = "star-badge hidden";
+      }
+    }
+
+    if (cardSrsBadge) {
+      const memInfo = Mem.describeCardMemory(c.id);
+      if (memInfo) {
+        cardSrsBadge.className = memInfo.due ? "srs-badge due" : "srs-badge";
+        cardSrsBadge.textContent = memInfo.text;
+      } else {
+        cardSrsBadge.className = "srs-badge hidden";
+      }
+    }
+
+    cardTitle.textContent = c.ti;
+    cardSrc.textContent = c.sr;
+
+    fitActiveWraps();
+    cardImg.src = "media/" + c.im;
+    svgLayer.innerHTML = buildSvg(c, false);
+
+    renderBoxPicker(c);
+    syncWritingModeUI();
+    preloadNeighbors();
+
+    if (isFullscreen) {
+      renderFullscreenContent(c);
+    }
+
+    if (prefs.typingMode && prefs.autoFocus && !isListMode && !isFullscreen) {
+      setTimeout(() => ansInput.focus(), 30);
+    }
+  }
+
+  function buildHintText(target, level) {
+    return target
+      .split(" ")
+      .map(w => {
+        const clean = w.replace(/[^a-zA-Z0-9]/g, "");
+        if (clean.length <= level) return w;
+        return w.slice(0, level) + "•".repeat(Math.max(1, w.length - level));
+      })
+      .join(" ");
+  }
+
+  function showHint() {
+    if (!queue.length || revealed) return;
+    hintLevel = Math.min(4, hintLevel + 1);
+    const c = queue[idx];
+    hintBox.textContent = "İpucu: " + buildHintText(c.la, hintLevel);
+    hintBox.classList.remove("hidden");
+  }
+
+  function checkAnswer(forceShow = false) {
+    if (!queue.length || revealed) return;
+    revealed = true;
+    const c = queue[idx];
+    const typed = ansInput.value;
+
+    typeForm.classList.add("hidden");
+    quickRevealWrap.classList.add("hidden");
+    hintBox.classList.add("hidden");
+
+    if (!prefs.typingMode || forceShow) {
+      if (prefs.typingMode && forceShow) {
+        sessionBad++;
+        Mem.recordCheck(c.id, false);
+        statusBadge.innerHTML = `<span class="badge bad">Cevap Gösterildi</span>`;
+        diffOut.innerHTML = escHtml(c.la);
+        diffOut.classList.remove("hidden");
+      } else {
+        statusBadge.innerHTML = `<span class="badge ok">Cevap</span>`;
+        diffOut.classList.add("hidden");
+      }
+    } else {
+      const isOk = matchesLatin(typed, c.la);
+      if (isOk) {
+        sessionOk++;
+        Mem.recordCheck(c.id, true);
+        statusBadge.innerHTML = `<span class="badge ok">✓ Doğru!</span>`;
+      } else {
+        sessionBad++;
+        Mem.recordCheck(c.id, false);
+        statusBadge.innerHTML = `<span class="badge bad">✗ Yazım Farkı Var</span>`;
+      }
+      diffOut.innerHTML = charDiff(typed.trim(), c.la);
+      diffOut.classList.remove("hidden");
+    }
+
+    updateStats();
+    updateRatingLabels(c.id);
+    svgLayer.innerHTML = buildSvg(c, true);
+    renderBoxPicker(c);
+    latinOut.textContent = c.la;
+    notesOut.textContent = c.no || "";
+    resultBox.classList.remove("hidden");
+
+    if (isFullscreen) {
+      renderFullscreenContent(c);
+    }
+
+    if (isTouchDevice && document.activeElement === ansInput) {
+      ansInput.blur();
+    }
+  }
+
+  function rateCard(rate) {
+    if (!queue.length) return;
+    const c = queue[idx];
+    Mem.recordRating(c.id, rate);
+    if (rate === "again") {
+      const reinsertAt = Math.min(queue.length, idx + 4);
+      queue.splice(reinsertAt, 0, c);
+    }
+    nextCard();
+  }
+
+  function nextCard() {
+    if (!queue.length) return;
+    idx = (idx + 1) % queue.length;
+    renderCard();
+  }
+
+  function prevCard() {
+    if (!queue.length) return;
+    idx = (idx - 1 + queue.length) % queue.length;
+    renderCard();
+  }
+
+  function renderFullscreenContent(c) {
+    if (!c) return;
+    fsTitle.textContent = `${c.ti} · ${c.sr}`;
+    fitImageWrap(fsStage, fsWrap, c, 0.8);
+    fsImg.src = "media/" + c.im;
+    fsSvgLayer.innerHTML = buildSvg(c, revealed);
+    fsRevealBtn.classList.toggle("hidden", revealed);
+    if (revealed) {
+      fsAnswerBanner.textContent = c.la + (c.no ? ` (${c.no})` : "");
+      fsAnswerBanner.classList.remove("hidden");
+    } else {
+      fsAnswerBanner.classList.add("hidden");
+    }
+  }
+
+  function openFullscreen() {
+    if (!queue.length) return;
+    isFullscreen = true;
+    fsZoom.reset(false);
+    fsModal.classList.remove("hidden");
+    document.body.style.overflow = "hidden";
+    renderFullscreenContent(queue[idx]);
+  }
+
+  function closeFullscreen() {
+    isFullscreen = false;
+    fsModal.classList.add("hidden");
+    document.body.style.overflow = "";
+  }
+
+  $("expandBtn").onclick = openFullscreen;
+  $("fsCloseBtn").onclick = closeFullscreen;
+  fsRevealBtn.onclick = () => checkAnswer(true);
+
+  function renderGallery() {
+    const progress = Mem.getProgress();
+    const q = norm(searchInput.value);
+    const stF = statusFilter ? statusFilter.value : "all";
+    const filtered = queue.filter(c => {
+      if (stF === "ok" && progress[c.id] !== "ok") return false;
+      if (stF === "wrong" && progress[c.id] !== "wrong") return false;
+      if (stF === "new" && (progress[c.id] === "ok" || progress[c.id] === "wrong")) return false;
+      if (stF === "star" && (c.st || 0) < 1) return false;
+      if (!q) return true;
+      return norm(c.la).includes(q) || norm(c.ti).includes(q) || norm(c.sr).includes(q);
+    });
+
+    const visible = filtered.slice(0, listLimit);
+    galleryGrid.innerHTML = visible
+      .map(c => {
+        const st = progress[c.id];
+        const stHtml =
+          st === "ok"
+            ? `<span class="g-status ok">Öğrenildi</span>`
+            : st === "wrong"
+            ? `<span class="g-status wrong">Tekrar</span>`
+            : "";
+        const starHtml = (c.st || 0) >= 1 ? `<span class="star-badge ${(c.st || 0) >= 6 ? "super" : ""}">★×${c.st}</span>` : "";
+        return `
+          <div class="g-item" data-id="${escHtml(c.id)}">
+            <img loading="lazy" src="media/${escHtml(c.im)}" alt="${escHtml(c.la)}">
+            <div style="display:flex; gap:4px; flex-wrap:wrap;">${stHtml}${starHtml}</div>
+            <div class="g-latin">${escHtml(c.la)}</div>
+            <div class="g-sub">${escHtml(c.ti)} · ${escHtml(c.sr)}</div>
+          </div>
+        `;
+      })
+      .join("");
+
+    loadMoreWrap.classList.toggle("hidden", filtered.length <= listLimit);
+    if (loadMoreBtn) {
+      loadMoreBtn.textContent = `Daha Fazla Göster (${visible.length} / ${filtered.length})`;
+    }
+
+    galleryGrid.querySelectorAll(".g-item").forEach(el => {
+      el.onclick = () => {
+        const cid = el.dataset.id;
+        const found = queue.findIndex(x => x.id === cid);
+        if (found >= 0) {
+          idx = found;
+          toggleMode();
+          renderCard();
+        }
+      };
+    });
+  }
+
+  function toggleMode() {
+    isListMode = !isListMode;
+    studyView.classList.toggle("hidden", isListMode);
+    listView.classList.toggle("hidden", !isListMode);
+    modeBtn.textContent = isListMode ? "Çalışma Modu" : "Liste Modu";
+    modeBtn.classList.toggle("pill-active", isListMode);
+    if (isListMode) renderGallery();
+  }
+
+  if (counterBtn) {
+    counterBtn.onclick = () => {
+      if (!queue.length) return;
+      jumpInput.max = String(queue.length);
+      jumpInput.value = String(idx + 1);
+      jumpDialog.classList.remove("hidden");
+      setTimeout(() => jumpInput.focus(), 30);
+    };
+  }
+  if (jumpCancelBtn) jumpCancelBtn.onclick = () => jumpDialog.classList.add("hidden");
+  if (jumpGoBtn) {
+    jumpGoBtn.onclick = () => {
+      const n = parseInt(jumpInput.value, 10);
+      if (!isNaN(n) && n >= 1 && n <= queue.length) {
+        idx = n - 1;
+        jumpDialog.classList.add("hidden");
+        renderCard();
+      }
+    };
+  }
+  if (jumpDialog) {
+    jumpDialog.addEventListener("click", e => {
+      if (e.target === jumpDialog) jumpDialog.classList.add("hidden");
+    });
+  }
+
+  writeModeBtn.onclick = () => {
+    prefs.typingMode = true;
+    savePrefs();
+    syncWritingModeUI();
+  };
+  fastModeBtn.onclick = () => {
+    prefs.typingMode = false;
+    savePrefs();
+    syncWritingModeUI();
+  };
+  if (autoFocusChk) {
+    autoFocusChk.onchange = () => {
+      prefs.autoFocus = autoFocusChk.checked;
+      savePrefs();
+    };
+  }
+
+  if (syncBtn) syncBtn.onclick = () => Mem.openSyncModal();
+  if (guideBtn) guideBtn.onclick = () => Mem.openGuideModal();
+
+  typeForm.onsubmit = e => {
+    e.preventDefault();
+    checkAnswer(false);
+  };
+  checkBtn.onclick = () => checkAnswer(false);
+  hintBtn.onclick = showHint;
+  typeRevealBtn.onclick = () => checkAnswer(true);
+  quickRevealBtn.onclick = () => checkAnswer(false);
+
+  nextBtn.onclick = nextCard;
+  prevBtn.onclick = prevCard;
+
+  shuffleBtn.onclick = () => applyFilter(!isShuffled);
+  typeFilter.onchange = () => applyFilter(isShuffled);
+  if (secFilter) secFilter.onchange = () => applyFilter(isShuffled);
+  modeBtn.onclick = toggleMode;
+  searchInput.oninput = () => {
+    listLimit = 80;
+    renderGallery();
+  };
+  if (statusFilter) {
+    statusFilter.onchange = () => {
+      listLimit = 80;
+      renderGallery();
+    };
+  }
+  if (loadMoreBtn) {
+    loadMoreBtn.onclick = () => {
+      listLimit += 80;
+      renderGallery();
+    };
+  }
+
+  resetBtn.onclick = () => {
+    if (confirm("Bu cihazdaki tüm öğrenme ve hafıza kartı ilerlemesi sıfırlansın mı?")) {
+      sessionOk = 0;
+      sessionBad = 0;
+      Mem.clearAll();
+      applyFilter(isShuffled);
+    }
+  };
+
+  document.querySelectorAll(".rate-row button").forEach(b => {
+    b.onclick = () => rateCard(b.dataset.rate);
+  });
+
+  document.addEventListener("keydown", e => {
+    if (isListMode) return;
+    if (!jumpDialog.classList.contains("hidden")) {
+      if (e.key === "Escape") jumpDialog.classList.add("hidden");
+      return;
+    }
+    if (isFullscreen && e.key === "Escape") {
+      closeFullscreen();
+      return;
+    }
+    if (e.key === "Enter") {
+      if (document.activeElement && document.activeElement.tagName === "BUTTON") return;
+      if (revealed) {
+        e.preventDefault();
+        nextCard();
+      } else if (!prefs.typingMode) {
+        e.preventDefault();
+        checkAnswer(false);
+      }
+    } else if (revealed && ["1", "2", "3", "4"].includes(e.key)) {
+      const map = { 1: "again", 2: "hard", 3: "good", 4: "easy" };
+      rateCard(map[e.key]);
+    } else if (e.key === "ArrowRight" && document.activeElement !== ansInput) {
+      nextCard();
+    } else if (e.key === "ArrowLeft" && document.activeElement !== ansInput) {
+      prevCard();
+    }
+  });
+
+  Mem.onChange(() => {
+    updateStats();
+    if (queue.length) renderBoxPicker(queue[idx]);
+    if (isListMode) renderGallery();
+  });
+
+  applyFilter(false, urlIm || null);
+})();
