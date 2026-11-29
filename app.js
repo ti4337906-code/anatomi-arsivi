@@ -34,16 +34,20 @@
 
   let prefs = {
     typingMode: true,
+    blocksMode: false,
     autoFocus: !isTouchDevice,
     hideOthers: false,
-    exploreMode: false
+    exploreMode: false,
+    needleMode: false
   };
   try {
     const saved = JSON.parse(localStorage.getItem(PREFS_KEY) || "{}");
     if (typeof saved.typingMode === "boolean") prefs.typingMode = saved.typingMode;
+    if (typeof saved.blocksMode === "boolean") prefs.blocksMode = saved.blocksMode;
     if (typeof saved.autoFocus === "boolean") prefs.autoFocus = saved.autoFocus;
     if (typeof saved.hideOthers === "boolean") prefs.hideOthers = saved.hideOthers;
     if (typeof saved.exploreMode === "boolean") prefs.exploreMode = saved.exploreMode;
+    if (typeof saved.needleMode === "boolean") prefs.needleMode = saved.needleMode;
   } catch (e) {}
 
   const CUSTOM_PINS_KEY = "anat_io_custom_v1";
@@ -444,6 +448,12 @@
   const urlList = params.get("list");
 
   if (typeFilter) {
+    if (!Array.from(typeFilter.options).some(o => o.value === "songece")) {
+      const sgOpt = document.createElement("option");
+      sgOpt.value = "songece";
+      sgOpt.textContent = "⚡ Son Gece Acil (Top 60)";
+      typeFilter.appendChild(sgOpt);
+    }
     if (urlFilter && Array.from(typeFilter.options).some(o => o.value === urlFilter)) {
       typeFilter.value = urlFilter;
     } else {
@@ -476,17 +486,35 @@
     const basePool = getBaseKindPool(scope);
     const f = typeFilter ? typeFilter.value : (CFG.defaultKind || "panel");
 
-    queue = basePool.filter(c => {
-      if (f === "wrong") return progress[c.id] === "wrong";
-      if (f === "unlearned") return progress[c.id] !== "ok";
-      if (f === "highyield") return (c.st || 0) >= 1;
-      if (f === "top") return (c.st || 0) >= 6;
-      if (f === "due") return Mem.isDue(c.id, now);
-      if (f === "kadavra") return getModality(c) === "kadavra";
-      if (f === "atlas_schema") return getModality(c) === "atlas";
-      if (f === "radyoloji") return getModality(c) === "radyoloji";
-      return true;
-    });
+    if (f === "songece") {
+      const V = window.ANAT_VASCULAR;
+      const scored = [];
+      for (const c of basePool) {
+        let pri = 0;
+        if (progress[c.id] === "wrong") pri += 200;
+        pri += (c.st || 0) * 20;
+        if (V) {
+          const vid = V.resolveNodeIdExactOnly(c.la);
+          const vn = vid && V.NODE_MAP.get(vid);
+          if (vn && (vn.root || (vn.up && vn.up.length))) pri += 35;
+        }
+        if (pri >= 35) scored.push({ c, pri });
+      }
+      scored.sort((a, b) => b.pri - a.pri);
+      queue = scored.slice(0, 60).map(x => x.c);
+    } else {
+      queue = basePool.filter(c => {
+        if (f === "wrong") return progress[c.id] === "wrong";
+        if (f === "unlearned") return progress[c.id] !== "ok";
+        if (f === "highyield") return (c.st || 0) >= 1;
+        if (f === "top") return (c.st || 0) >= 6;
+        if (f === "due") return Mem.isDue(c.id, now);
+        if (f === "kadavra") return getModality(c) === "kadavra";
+        if (f === "atlas_schema") return getModality(c) === "atlas";
+        if (f === "radyoloji") return getModality(c) === "radyoloji";
+        return true;
+      });
+    }
 
     if (f === "highyield" || f === "top") {
       // Show highest-star structures first when sequential
@@ -547,11 +575,16 @@
 
   function syncWritingModeUI() {
     const isExplore = !!prefs.exploreMode && !examActive;
-    const isTyping = !!prefs.typingMode && !isExplore;
-    if (writeModeBtn) writeModeBtn.classList.toggle("active", !isExplore && !!prefs.typingMode);
-    if (fastModeBtn) fastModeBtn.classList.toggle("active", !isExplore && !prefs.typingMode);
+    const isBlocks = !!prefs.blocksMode && !isExplore;
+    const isTyping = !!prefs.typingMode && !isExplore && !isBlocks;
+    if (writeModeBtn) writeModeBtn.classList.toggle("active", isTyping);
+    if (fastModeBtn) fastModeBtn.classList.toggle("active", !isExplore && !isBlocks && !prefs.typingMode);
+    const blocksBtn = $("blocksModeBtn");
+    if (blocksBtn) blocksBtn.classList.toggle("active", isBlocks);
     if (exploreModeBtn) exploreModeBtn.classList.toggle("active", isExplore);
     if (autoFocusChk) autoFocusChk.checked = !!prefs.autoFocus;
+    const needleChk = $("needleModeChk");
+    if (needleChk) needleChk.checked = !!prefs.needleMode;
 
     if (checkBtn) {
       checkBtn.textContent = examActive ? "Kaydet & Geç →" : "Kontrol Et";
@@ -559,6 +592,9 @@
 
     const inspectBox = $("atlasInspectBox");
     if (inspectBox) inspectBox.classList.toggle("hidden", !isExplore || !queue.length || spotGameActive);
+
+    const blocksWrap = $("wordBlocksWrap");
+    if (blocksWrap) blocksWrap.classList.toggle("hidden", !isBlocks || revealed || !queue.length || spotGameActive);
 
     if (spotGameActive) {
       typeForm.classList.add("hidden");
@@ -572,7 +608,10 @@
       quickRevealWrap.classList.add("hidden");
       resultBox.classList.add("hidden");
     } else if (!revealed && queue.length) {
-      if (examActive) {
+      if (isBlocks) {
+        typeForm.classList.add("hidden");
+        quickRevealWrap.classList.add("hidden");
+      } else if (examActive) {
         typeForm.classList.toggle("hidden", !isTyping);
         quickRevealWrap.classList.add("hidden");
       } else {
@@ -874,6 +913,20 @@
         + `</g>`;
     }
 
+    function renderNeedlePin(i, isTarget) {
+      const ob = obbs && obbs[i];
+      const [bx, by, bw, bh] = padBox(boxes[i]);
+      const cx = ob ? ob[0] : bx + bw / 2;
+      const cy = ob ? ob[1] : by + bh / 2;
+      const r = isTarget ? Math.max(12, Math.min(20, Math.round(Math.min(w, h) * 0.025))) : Math.max(7, Math.min(11, Math.round(Math.min(w, h) * 0.013)));
+      const fill = isTarget ? "#d92638" : "#f5cc47";
+      const fs = Math.round(r * 1.1);
+      return `<g class="io-box-hit" data-box-idx="${i}">`
+        + `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r}" fill="${fill}" fill-opacity="0.95" stroke="#ffffff" stroke-width="${isTarget ? "2" : "1.2"}" vector-effect="non-scaling-stroke"/>`
+        + (isTarget ? `<text x="${cx.toFixed(1)}" y="${(cy + fs * 0.36).toFixed(1)}" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-weight="800" font-size="${fs}" fill="#ffffff">?</text>` : "")
+        + `</g>`;
+    }
+
     if (spotGameActive && !examActive) {
       const doneSet = new Set(spotTargets.slice(0, spotIdx).map(x => x.tidx || 0));
       boxes.forEach((b, i) => {
@@ -887,6 +940,14 @@
         if (i !== t) s += renderPinOverlay(i, false);
       });
       if (boxes[t]) s += renderPinOverlay(t, true);
+      return s + "</svg>";
+    }
+
+    if (!isBack && prefs.needleMode && card.k === "p") {
+      if (!prefs.hideOthers) {
+        boxes.forEach((b, i) => { if (i !== t) s += renderNeedlePin(i, false); });
+      }
+      if (boxes[t]) s += renderNeedlePin(t, true);
       return s + "</svg>";
     }
 
@@ -1091,7 +1152,49 @@
     if (toolsInited) return;
     toolsInited = true;
 
-    // 1. Mobile Prefix Quick Chips inside #typeForm
+    // 1. Mobile Prefix Quick Chips inside #typeForm + Segmented 🧩 Blok Button + Menu Upgrades
+    const segToggle = document.querySelector(".seg-toggle");
+    if (segToggle && !$("blocksModeBtn")) {
+      const bb = document.createElement("button");
+      bb.type = "button";
+      bb.id = "blocksModeBtn";
+      bb.className = "seg-btn blocks";
+      bb.textContent = "🧩 Blok";
+      bb.title = "Mobilde kelime bloklarıyla Latince isim kur";
+      segToggle.insertBefore(bb, exploreModeBtn || null);
+      bb.onclick = () => {
+        prefs.exploreMode = false;
+        prefs.blocksMode = true;
+        savePrefs();
+        renderCard();
+      };
+    }
+
+    const menuPop = $("menuPopover");
+    if (menuPop && !$("menuTreeLink")) {
+      const tl = document.createElement("a");
+      tl.id = "menuTreeLink";
+      tl.className = "menu-item";
+      tl.href = "damar_agaci.html";
+      tl.style.textDecoration = "none";
+      tl.textContent = "🌿 Damar Ağacı (Dal Mantığı)";
+      menuPop.insertBefore(tl, menuPop.firstChild);
+
+      const nl = document.createElement("label");
+      nl.className = "switch-lbl menu-switch";
+      nl.innerHTML = `<input type="checkbox" id="needleModeChk"><span>📍 Kör İğne (Kutu Yerine Pin)</span>`;
+      const autoRow = autoFocusChk ? autoFocusChk.closest("label") : null;
+      menuPop.insertBefore(nl, autoRow ? autoRow.nextSibling : null);
+      $("needleModeChk").onchange = e => {
+        prefs.needleMode = e.target.checked;
+        savePrefs();
+        if (queue.length) {
+          svgLayer.innerHTML = buildSvg(queue[idx], revealed);
+          if (isFullscreen) fsSvgLayer.innerHTML = buildSvg(queue[idx], revealed);
+        }
+      };
+    }
+
     if (typeForm && ansInput && !$("prefixBar")) {
       const pb = document.createElement("div");
       pb.id = "prefixBar";
@@ -1109,6 +1212,29 @@
           ansInput.focus();
         };
       });
+    }
+
+    // 1b. Mobile Word Blocks Container
+    const ctrlPane0 = typeForm ? typeForm.parentNode : null;
+    if (ctrlPane0 && !$("wordBlocksWrap")) {
+      const wb = document.createElement("div");
+      wb.id = "wordBlocksWrap";
+      wb.className = "word-blocks-wrap hidden";
+      wb.innerHTML = `
+        <div class="wb-head">
+          <span>🧩 Kelime Bloklarıyla Kur</span>
+          <button type="button" class="sm" id="wbClearBtn">Temizle</button>
+        </div>
+        <div class="wb-selected" id="wbSelected"><span style="color:var(--muted); font-size:12px;">Aşağıdaki parçalara sırayla dokun...</span></div>
+        <div class="wb-choices" id="wbChoices"></div>
+        <div class="action-row" style="grid-template-columns:1fr auto;">
+          <button type="button" class="primary" id="wbCheckBtn">Kontrol Et</button>
+          <button type="button" id="wbRevealBtn">Göster</button>
+        </div>
+      `;
+      ctrlPane0.insertBefore(wb, quickRevealWrap);
+      $("wbCheckBtn").onclick = () => checkAnswer(false);
+      $("wbRevealBtn").onclick = () => checkAnswer(true);
     }
 
     // 2. Atlas Inspect Pane inside .control-pane
@@ -1129,6 +1255,8 @@
           </div>
           <button type="button" class="speak-btn" id="atlasSpeakBtn" title="Latince Telaffuz Dinle">🔊 Dinle</button>
         </div>
+        <div class="vchain-card hidden" id="atlasVascWrap"></div>
+        <div class="clinical-box hidden" id="atlasLandmarkBox"></div>
         <div class="clinical-box hidden" id="atlasClinBox">
           <div class="clinical-box-head">🏥 Klinik &amp; Teorik Sınav Notu</div>
           <div id="atlasClinTxt"></div>
@@ -1144,6 +1272,7 @@
       $("atlasSpeakBtn").onclick = () => { if (queue[idx]) speakLatin(queue[idx].la); };
       $("atlasQuizThisBtn").onclick = () => {
         prefs.exploreMode = false;
+        prefs.blocksMode = false;
         prefs.typingMode = true;
         savePrefs();
         renderCard();
@@ -1151,7 +1280,7 @@
       $("atlasSpotThisBtn").onclick = () => startSpotGame();
     }
 
-    // 3. Extra Speak + Related + Other Angles inside #resultBox
+    // 3. Extra Speak + Vascular Chain + Landmark + Related + Other Angles inside #resultBox
     if (latinOut && !$("speakRevealBtn")) {
       const sp = document.createElement("button");
       sp.id = "speakRevealBtn";
@@ -1161,6 +1290,18 @@
       sp.textContent = "🔊 Telaffuz Dinle";
       sp.onclick = () => { if (queue[idx]) speakLatin(queue[idx].la); };
       latinOut.parentNode.insertBefore(sp, notesOut);
+    }
+    if (resultBox && !$("resultVascWrap")) {
+      const vw = document.createElement("div");
+      vw.id = "resultVascWrap";
+      vw.className = "vchain-card hidden";
+      const rateRow0 = resultBox.querySelector(".rate-row");
+      resultBox.insertBefore(vw, rateRow0);
+
+      const lm = document.createElement("div");
+      lm.id = "resultLandmarkWrap";
+      lm.className = "clinical-box hidden";
+      resultBox.insertBefore(lm, rateRow0);
     }
     const clinOut = $("clinicalOut");
     if (clinOut && !$("clinicalRelRow")) {
@@ -1338,6 +1479,115 @@
     if (drawToggleBtn) drawToggleBtn.classList.toggle("pill-active", drawMode);
   }
 
+  function renderVascularMiniWidget(targetEl, la) {
+    if (!targetEl) return;
+    const V = window.ANAT_VASCULAR;
+    const tr = V ? V.traceToRoot(la) : null;
+    if (!tr || tr.toRoot.length < 2) {
+      targetEl.classList.add("hidden");
+      targetEl.innerHTML = "";
+      return;
+    }
+    const arrow = "➔";
+    const sys = tr.node.sys;
+    const lbl = sys === "arter"
+      ? "🌿 Köken Zinciri (Aorta Ascendens'e)"
+      : (sys === "ven" || sys === "portal")
+        ? "🌿 Drenaj Zinciri (VCS / VCI)"
+        : "🌿 Akış Zinciri";
+
+    const nodesHtml = tr.toRoot.map((n, i) => {
+      const key = V.normKey(n.label);
+      const jumpCard = (CARDS_BY_LA.get(key) || [])[0];
+      const isCur = n.id === tr.node.id;
+      const cls = (n.sys === "ven" || n.sys === "portal" || n.id.startsWith("vena") || n.id === "atrium sinistrum")
+        ? (n.sys === "portal" ? "portal" : "ven")
+        : (n.sys === "airway" || n.sys === "biliary") ? "other" : "arter";
+      const sep = i < tr.toRoot.length - 1 ? `<span class="vchain-arr">${arrow}</span>` : "";
+      if (jumpCard && !isCur) {
+        return `<button type="button" class="vchain-node ${cls}" data-cid="${escHtml(jumpCard.id)}" title="Bu damarın kartına geç"><span>${escHtml(n.label)}</span></button>${sep}`;
+      }
+      return `<span class="vchain-node ${cls} ${isCur ? "current" : ""}"><span>${escHtml(n.label)}</span></span>${sep}`;
+    }).join("");
+
+    const kidsHtml = tr.children.length
+      ? `<div class="vchain-alt">Dalları: ${tr.children.slice(0, 6).map(ch => {
+          const jc = (CARDS_BY_LA.get(V.normKey(ch.label)) || [])[0];
+          return jc
+            ? `<button type="button" class="vmini-chip" data-cid="${escHtml(jc.id)}">${escHtml(ch.label)}</button>`
+            : `<span class="vmini-chip" style="opacity:0.7;">${escHtml(ch.label)}</span>`;
+        }).join(" ")}</div>`
+      : "";
+
+    targetEl.innerHTML = `
+      <div class="vchain-head">
+        <strong>${lbl}</strong>
+        <a class="sm back-link" href="damar_agaci.html?node=${encodeURIComponent(tr.node.id)}" style="min-height:24px; font-size:11px; padding:2px 8px;">Ağaçta Aç →</a>
+      </div>
+      <div class="vchain-strip">${nodesHtml}</div>
+      ${kidsHtml}
+    `;
+    targetEl.classList.remove("hidden");
+    bindJumpChips(targetEl);
+  }
+
+  function renderLandmarkWidget(targetEl, la) {
+    if (!targetEl) return;
+    const V = window.ANAT_VASCULAR;
+    const lm = V ? V.findLandmark(la) : null;
+    if (!lm) {
+      targetEl.classList.add("hidden");
+      targetEl.innerHTML = "";
+      return;
+    }
+    targetEl.innerHTML = `<div class="clinical-box-head">📍 Geçit / Üçgen: ${escHtml(lm.title)}</div><div><strong>Sınırlar:</strong> ${escHtml(lm.borders)}<br><strong>İçerik:</strong> ${escHtml(lm.contents)}</div>`;
+    targetEl.classList.remove("hidden");
+  }
+
+  function setupWordBlocksForCard(c) {
+    const V = window.ANAT_VASCULAR;
+    const selEl = $("wbSelected");
+    const chEl = $("wbChoices");
+    const clrBtn = $("wbClearBtn");
+    if (!selEl || !chEl || !V || !c) return;
+
+    const puzzle = V.buildWordBlocks(c.la, 3);
+    const chosen = [];
+
+    const syncBlocks = () => {
+      ansInput.value = chosen.map(x => x.word).join(" ");
+      if (!chosen.length) {
+        selEl.innerHTML = `<span style="color:var(--muted); font-size:12px;">Aşağıdaki parçalara sırayla dokun...</span>`;
+      } else {
+        selEl.innerHTML = chosen.map((x, i) => `<button type="button" class="wb-tile picked" data-rm="${i}">${escHtml(x.word)}</button>`).join("");
+        selEl.querySelectorAll("[data-rm]").forEach(b => {
+          b.onclick = () => {
+            chosen.splice(parseInt(b.dataset.rm, 10), 1);
+            syncBlocks();
+          };
+        });
+      }
+      chEl.querySelectorAll("[data-ci]").forEach(b => {
+        const ci = parseInt(b.dataset.ci, 10);
+        b.disabled = chosen.some(x => x.ci === ci);
+      });
+    };
+
+    chEl.innerHTML = puzzle.choices.map((item, i) =>
+      `<button type="button" class="wb-tile" data-ci="${i}">${escHtml(item.word)}</button>`
+    ).join("");
+    chEl.querySelectorAll("[data-ci]").forEach(b => {
+      b.onclick = () => {
+        const ci = parseInt(b.dataset.ci, 10);
+        if (chosen.some(x => x.ci === ci)) return;
+        chosen.push({ ci, word: puzzle.choices[ci].word });
+        syncBlocks();
+      };
+    });
+    if (clrBtn) clrBtn.onclick = () => { chosen.length = 0; syncBlocks(); };
+    syncBlocks();
+  }
+
   function renderAtlasInspect(c) {
     ensureAtlasAndToolsUI();
     if (!atlasInspectBox || !c) return;
@@ -1353,6 +1603,9 @@
     }
     $("atlasLa").textContent = c.la;
     $("atlasNo").textContent = c.no || "";
+
+    renderVascularMiniWidget($("atlasVascWrap"), c.la);
+    renderLandmarkWidget($("atlasLandmarkBox"), c.la);
 
     const clin = getClinicalNote(c.la);
     const clinBox = $("atlasClinBox");
@@ -1581,7 +1834,7 @@
     const hideOthersBtn = $("hideOthersBtn");
     if (hideOthersBtn) hideOthersBtn.classList.toggle("pill-active", !!prefs.hideOthers);
 
-    if (examActive) {
+      if (examActive) {
       boxPickerWrap.classList.add("hidden");
       hintBtn.classList.add("hidden");
       typeRevealBtn.classList.add("hidden");
@@ -1589,10 +1842,12 @@
       if (peekBtn) peekBtn.classList.remove("hidden");
       if (drawToggleBtn) drawToggleBtn.classList.add("hidden");
       toggleDrawMode(false);
+      if (prefs.blocksMode) setupWordBlocksForCard(c);
+      const isActTyp = prefs.typingMode || prefs.blocksMode;
       nextBtn.textContent =
         idx + 1 >= queue.length
-          ? (prefs.typingMode ? "Boş Bırak & Sınavı Bitir →" : "Sınavı Bitir →")
-          : (prefs.typingMode ? "Boş Bırak & Geç →" : "Sonraki İstasyon →");
+          ? (isActTyp ? "Boş Bırak & Sınavı Bitir →" : "Sınavı Bitir →")
+          : (isActTyp ? "Boş Bırak & Geç →" : "Sonraki İstasyon →");
       startStationTimer();
     } else {
       hintBtn.classList.remove("hidden");
@@ -1603,6 +1858,7 @@
       nextBtn.textContent = "Sonraki →";
       renderBoxPicker(c);
       if (prefs.exploreMode) renderAtlasInspect(c);
+      if (prefs.blocksMode && !prefs.exploreMode) setupWordBlocksForCard(c);
     }
     syncWritingModeUI();
     preloadNeighbors();
@@ -1611,7 +1867,7 @@
       renderFullscreenContent(c);
     }
 
-    if (prefs.typingMode && !prefs.exploreMode && prefs.autoFocus && !isListMode && !isFullscreen) {
+    if (prefs.typingMode && !prefs.blocksMode && !prefs.exploreMode && prefs.autoFocus && !isListMode && !isFullscreen) {
       setTimeout(() => ansInput.focus(), 30);
     }
   }
@@ -1641,14 +1897,15 @@
     const typed = ansInput.value;
 
     // In Zilli Sinav Mode: never reveal answers or score mid-exam! Record silently and move on.
+    const activeTyp = (prefs.typingMode || prefs.blocksMode) && !prefs.exploreMode;
     if (examActive) {
       stopStationTimers();
       const elapsedSec = timedOut
         ? examDurationSec
         : Math.max(0.2, Math.min(examDurationSec, (Date.now() - examStartedAt) / 1000));
       const trimmed = typed.trim();
-      const isOk = prefs.typingMode && trimmed ? matchesLatin(trimmed, c.la) : false;
-      const selfPending = !prefs.typingMode;
+      const isOk = activeTyp && trimmed ? matchesLatin(trimmed, c.la) : false;
+      const selfPending = !activeTyp;
       recordExamResult(c, isOk, !trimmed || timedOut, trimmed, elapsedSec, selfPending);
       nextCard(true);
       return;
@@ -1659,10 +1916,12 @@
 
     typeForm.classList.add("hidden");
     quickRevealWrap.classList.add("hidden");
+    const wbEl = $("wordBlocksWrap");
+    if (wbEl) wbEl.classList.add("hidden");
     hintBox.classList.add("hidden");
 
     let recordedOk = null;
-    if (!prefs.typingMode || forceShow) {
+    if (!activeTyp || forceShow) {
       if (timedOut) {
         sessionBad++;
         Mem.recordCheck(c.id, false);
@@ -1670,7 +1929,7 @@
         statusBadge.innerHTML = `<span class="badge bad">🔔 Süre Doldu (${examDurationSec} sn)!</span>`;
         diffOut.innerHTML = escHtml(c.la);
         diffOut.classList.remove("hidden");
-      } else if (prefs.typingMode && forceShow) {
+      } else if (activeTyp && forceShow) {
         sessionBad++;
         Mem.recordCheck(c.id, false);
         recordedOk = false;
@@ -1711,6 +1970,8 @@
     if (!examActive) renderBoxPicker(c);
     latinOut.textContent = c.la;
     notesOut.textContent = c.no || "";
+    renderVascularMiniWidget($("resultVascWrap"), c.la);
+    renderLandmarkWidget($("resultLandmarkWrap"), c.la);
     const clinicalOut = $("clinicalOut");
     const clinicalText = $("clinicalText");
     if (clinicalOut && clinicalText) {
@@ -1790,8 +2051,9 @@
       if (!explicitSubmit && !examResults.some(r => r.idx === idx)) {
         const elapsedSec = Math.max(0.2, Math.min(examDurationSec, (Date.now() - examStartedAt) / 1000));
         const trimmed = ansInput ? ansInput.value.trim() : "";
-        const isOk = prefs.typingMode && trimmed ? matchesLatin(trimmed, c.la) : false;
-        recordExamResult(c, isOk, !trimmed, trimmed, elapsedSec, !prefs.typingMode);
+        const isActTyp = prefs.typingMode || prefs.blocksMode;
+        const isOk = isActTyp && trimmed ? matchesLatin(trimmed, c.la) : false;
+        recordExamResult(c, isOk, !trimmed, trimmed, elapsedSec, !isActTyp);
       }
       if (idx + 1 >= queue.length) {
         finishExam();
@@ -1954,12 +2216,14 @@
 
   writeModeBtn.onclick = () => {
     prefs.exploreMode = false;
+    prefs.blocksMode = false;
     prefs.typingMode = true;
     savePrefs();
     renderCard();
   };
   fastModeBtn.onclick = () => {
     prefs.exploreMode = false;
+    prefs.blocksMode = false;
     prefs.typingMode = false;
     savePrefs();
     renderCard();
@@ -1968,6 +2232,7 @@
     exploreModeBtn.onclick = () => {
       if (examActive) return;
       prefs.exploreMode = true;
+      prefs.blocksMode = false;
       prefs.typingMode = false;
       savePrefs();
       renderCard();
@@ -2520,8 +2785,9 @@
         playBell();
         const c = queue[idx];
         const typed = ansInput ? ansInput.value.trim() : "";
-        const isOk = prefs.typingMode && typed ? matchesLatin(typed, c.la) : false;
-        recordExamResult(c, isOk, true, typed, examDurationSec, !prefs.typingMode);
+        const isActTyp = prefs.typingMode || prefs.blocksMode;
+        const isOk = isActTyp && typed ? matchesLatin(typed, c.la) : false;
+        recordExamResult(c, isOk, true, typed, examDurationSec, !isActTyp);
         if (examAutoNext) {
           nextCard(true);
         } else {

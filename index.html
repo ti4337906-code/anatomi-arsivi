@@ -41,34 +41,47 @@
 
     <div class="hero-actions">
       <a class="hero-btn primary" href="tum_kartlar.html">Tüm Görselleri Çalış (El Yazısı Hariç)</a>
+      <a class="hero-btn tree" href="damar_agaci.html">🌿 Damar Ağacı (Dal Mantığı)</a>
       <a class="hero-btn exam" href="tum_kartlar.html?exam=1">🔔 Zilli Sınav (30 sn)</a>
-      <a class="hero-btn star" href="tum_kartlar.html?filter=highyield">★ En Önemliler / Çok Çıkanlar</a>
+      <a class="hero-btn star" href="tum_kartlar.html?filter=songece">⚡ Son Gece Acil (Top 60)</a>
       <a class="hero-btn notes" href="el_yazisi_notlar.html">El Yazısı Notları Çalış (Ayrı Bölüm)</a>
       <button type="button" class="hero-btn due" id="homeSyncBtn">🔗 Hafıza &amp; Sync Linki</button>
       <button type="button" class="hero-btn guide" id="homeGuideBtn">❓ Kullanım Rehberi</button>
+    </div>
+
+    <div class="planner-strip" id="homePlannerStrip">
+      <div class="planner-countdown">
+        <span>📅 Sınav Tarihi:</span>
+        <input type="date" id="examDateInput" aria-label="Sınav Tarihi">
+        <span id="examCountdownTxt" style="font-size:12.5px; color:var(--green); font-weight:700;"></span>
+      </div>
+      <div class="weak-heatmap" id="weakHeatmap"></div>
     </div>
   </section>
 
   <section class="home-search-box" aria-label="Yapı ve Görsel Arama Motoru">
     <div class="home-search-row">
       <div class="home-search-input-wrap">
-        <input type="text" inputmode="search" enterkeyhint="search" id="homeSearchInput" placeholder="🔎 Yapı adı veya klinik kelime yazın (ör. aorta, nervus vagus, larynx)..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+        <input type="text" inputmode="search" enterkeyhint="search" id="homeSearchInput" placeholder="🔎 Yapı, damar veya klinik ipucu yazın (ör. arteria radialis, calot, varikosel)..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
         <button type="button" class="home-search-clear hidden" id="homeSearchClearBtn" aria-label="Aramayı Temizle">✕</button>
       </div>
       <select id="homeSearchScope" aria-label="Arama Kapsamı">
         <option value="all">Tümü (Atlas + Not)</option>
         <option value="p">Sadece Atlas Görselleri</option>
+        <option value="kadavra">🔬 Sadece Kadavra</option>
+        <option value="atlas">📐 Sadece Atlas Şema</option>
         <option value="n">Sadece El Yazısı Notlar</option>
       </select>
     </div>
     <div class="home-search-chips">
       <span>Örnekler:</span>
-      <button type="button" class="search-chip" data-q="arcus aortae">arcus aortae</button>
-      <button type="button" class="search-chip" data-q="nervus vagus">nervus vagus</button>
+      <button type="button" class="search-chip" data-q="arteria radialis">arteria radialis</button>
+      <button type="button" class="search-chip" data-q="vena basilica">vena basilica</button>
+      <button type="button" class="search-chip" data-q="vena portae hepatis">vena portae</button>
       <button type="button" class="search-chip" data-q="truncus coeliacus">truncus coeliacus</button>
-      <button type="button" class="search-chip" data-q="plica vocalis">plica vocalis</button>
-      <button type="button" class="search-chip" data-q="vena portae">vena portae</button>
+      <button type="button" class="search-chip" data-q="calot">calot üçgeni</button>
     </div>
+    <div id="homeSearchChainWrap" class="vchain-card hidden" style="margin-top:8px;"></div>
     <div id="homeSearchResultsWrap" class="hidden">
       <div class="search-results-head" style="margin-bottom:8px;">
         <span id="homeSearchStatus"></span>
@@ -114,6 +127,7 @@
 
 <script src="cards_data.js"></script>
 <script src="clinical_notes.js"></script>
+<script src="vascular_tree.js"></script>
 <script src="srs_sync.js"></script>
 <script>
 (function () {
@@ -202,6 +216,48 @@
         <span>${g.count} madde${g.stars ? ` · ${g.stars} ★` : ""} · Öğrenilen: ${g.ok}/${g.count}</span>
       </a>
     `).join("");
+
+    // Weakest 3 sections heatmap + exam countdown
+    const secRatios = secs.map(s => {
+      const sc = panels.filter(c => c.sec === s.slug);
+      const ok = sc.filter(c => progress[c.id] === "ok").length;
+      const pct = sc.length ? Math.round((ok * 100) / sc.length) : 100;
+      return { slug: s.slug, title: s.title, pct, left: sc.length - ok };
+    }).sort((a, b) => a.pct - b.pct);
+    const weakEl = document.getElementById("weakHeatmap");
+    if (weakEl) {
+      weakEl.innerHTML = `<span style="font-size:11.5px; color:var(--muted);">📊 Odak Bölümler:</span>` +
+        secRatios.slice(0, 3).map(w => `<a class="weak-pill" href="${w.slug}.html">${w.title.replace(/^\d+\s+/, "")} <strong>%${w.pct}</strong></a>`).join("");
+    }
+    const dateInp = document.getElementById("examDateInput");
+    const cdTxt = document.getElementById("examCountdownTxt");
+    const updateCountdown = () => {
+      if (!dateInp || !cdTxt) return;
+      const val = dateInp.value;
+      if (!val) {
+        cdTxt.textContent = "Hedef için tarih seç";
+        cdTxt.style.color = "var(--muted)";
+        return;
+      }
+      const targetMs = new Date(val + "T09:00:00").getTime();
+      const days = Math.max(0, Math.ceil((targetMs - Date.now()) / 86400000));
+      const remaining = Math.max(0, panels.length - panelsOk);
+      const perDay = days > 0 ? Math.ceil(remaining / days) : remaining;
+      cdTxt.style.color = days <= 3 ? "var(--red)" : "var(--green)";
+      cdTxt.textContent = days === 0
+        ? "Bugün Sınav Günü! Başarılar 🎯"
+        : `${days} gün kaldı · Günlük hedef: ${perDay} kart (+ ${dueCount} tekrar)`;
+    };
+    if (dateInp) {
+      if (!dateInp.value) {
+        try { dateInp.value = localStorage.getItem("anat_exam_date_v1") || ""; } catch (e) {}
+      }
+      dateInp.onchange = () => {
+        try { localStorage.setItem("anat_exam_date_v1", dateInp.value); } catch (e) {}
+        updateCountdown();
+      };
+      updateCountdown();
+    }
   }
 
   renderHome();
@@ -281,7 +337,10 @@
         </div>
         <div id="hpLatin" style="font-size:18px; font-weight:800; color:var(--green);"></div>
         <div id="hpSub" style="font-size:12px; color:var(--muted);"></div>
+        <div id="hpChain" class="vchain-card hidden"></div>
+        <div id="hpLandmark" class="clinical-box hidden"></div>
         <div id="hpClin" class="clinical-box hidden"><div class="clinical-box-head">🏥 Klinik &amp; Teorik Not</div><div id="hpClinTxt"></div></div>
+        <div id="hpModes" class="box-chips"></div>
         <div id="hpSiblings" class="box-chips"></div>
         <div style="display:flex; flex-wrap:wrap; gap:8px; justify-content:space-between; align-items:center;">
           <div style="display:flex; gap:6px;">
@@ -299,10 +358,77 @@
   let previewMatchIdx = 0;
   let searchLimit = 40;
 
+  const V = window.ANAT_VASCULAR;
+  const V_CARD_INDEX = V ? V.buildCardIndex(cards) : new Map();
+  let homeChainRev = true;
+
+  function getModalityHome(c) {
+    if (!c) return "atlas";
+    if (c.k === "n") return "note";
+    const ti = (c.ti || "").toLowerCase();
+    if (/\b(mri|radiograph|ct\b|angiograph|tomograph|echocardi)/.test(ti)) return "radyoloji";
+    const boxes = c.boxes || [];
+    const smallCnt = boxes.filter(b => (b[2] - b[0]) < 48 && (b[3] - b[1]) < 42).length;
+    if (ti.includes("dissect") || ti.includes("kadavra") || (boxes.length > 0 && smallCnt / boxes.length < 0.35)) return "kadavra";
+    return "atlas";
+  }
+
+  function renderChainBoxHtml(trace, labelTitle, compact = false) {
+    if (!trace || !trace.toRoot.length) return "";
+    const list = homeChainRev ? trace.toRoot : trace.fromRoot;
+    const arrow = "➔";
+    const sys = trace.node.sys;
+    const dirLabel = sys === "arter"
+      ? (homeChainRev ? "Köken Zinciri (en son aorta ascendens)" : "Aorta Ascendens'ten Dallanma")
+      : (sys === "ven" || sys === "portal")
+        ? (homeChainRev ? "Dökülme Zinciri (en son VCS / VCI)" : "Kalpten / Ana Kökten Geriye")
+        : "Anatomik Akış Zinciri";
+
+    const chainHtml = list.map((n, i) => {
+      const cnt = (V_CARD_INDEX.get(n.id) || []).length;
+      const isCur = n.id === trace.node.id;
+      const sysCls = (n.sys === "ven" || n.sys === "portal" || n.id.startsWith("vena") || n.id === "atrium sinistrum")
+        ? (n.sys === "portal" ? "portal" : "ven")
+        : (n.sys === "airway" || n.sys === "biliary") ? "other" : "arter";
+      const sep = i < list.length - 1 ? `<span class="vchain-arr">${arrow}</span>` : "";
+      return `<button type="button" class="vchain-node ${sysCls} ${isCur ? "current" : ""}" data-chain-q="${esc(n.label)}">
+        <span>${esc(n.label)}</span>
+        ${cnt ? `<small>${cnt}🖼️</small>` : ""}
+      </button>${sep}`;
+    }).join("");
+
+    const kidsHtml = !compact && trace.children.length
+      ? `<div class="vchain-alt">Alt Dallar: ${trace.children.slice(0, 8).map(ch => {
+          const cc = (V_CARD_INDEX.get(ch.id) || []).length;
+          return `<button type="button" class="vmini-chip" data-chain-q="${esc(ch.label)}">${esc(ch.label)}${cc ? ` (${cc})` : ""}</button>`;
+        }).join(" ")}</div>`
+      : "";
+
+    const altHtml = trace.altParents.length
+      ? `<div class="vchain-alt">Diğer Taraf / Alternatif: ${trace.altParents.map(ap => `<button type="button" class="vmini-chip" data-chain-q="${esc(ap.label)}">${esc(ap.label)}</button>`).join(" ")}</div>`
+      : "";
+
+    return `
+      <div class="vchain-head">
+        <strong>🌿 ${esc(labelTitle || dirLabel)}</strong>
+        <div style="display:flex; gap:6px; align-items:center;">
+          <button type="button" class="sm vchain-flip-btn">⇅ Yön</button>
+          <a class="sm back-link" href="damar_agaci.html?node=${encodeURIComponent(trace.node.id)}" style="min-height:26px; font-size:11px; padding:3px 8px;">Ağaçta Aç →</a>
+        </div>
+      </div>
+      <div class="vchain-strip">${chainHtml}</div>
+      ${altHtml}
+      ${kidsHtml}
+      ${!compact && trace.node.comp ? `<div style="font-size:12px; color:var(--muted); margin-top:4px;"><strong>Seyir:</strong> ${esc(trace.node.comp)}</div>` : ""}
+    `;
+  }
+
   function openPreviewCard(c, matchIdx) {
     if (!c) return;
     previewMatchIdx = matchIdx;
     const [w, h] = c.sz || [600, 600];
+    const mod = getModalityHome(c);
+    const modStr = mod === "note" ? "El Yazısı Not" : mod === "kadavra" ? "🔬 Kadavra (Diseksiyon)" : mod === "radyoloji" ? "🩻 MRI/CT" : "📐 Atlas / Şema";
     document.getElementById("hpTitle").textContent = `${c.ti} · ${c.sr}`;
     const imgEl = document.getElementById("hpImg");
     imgEl.width = w;
@@ -310,7 +436,55 @@
     imgEl.src = "media/" + c.im;
     document.getElementById("hpSvg").innerHTML = buildHighlightSvg(c, "#2ea043", 3.5);
     document.getElementById("hpLatin").textContent = c.la + ((c.st || 0) >= 1 ? `  ★×${c.st}` : "");
-    document.getElementById("hpSub").textContent = `${c.k === "n" ? "El Yazısı Not" : "Atlas / Diseksiyon"} · ${c.sec.replace(/_/g, " ")}${c.no ? " · " + c.no : ""}`;
+    document.getElementById("hpSub").textContent = `${modStr} · ${c.sec.replace(/_/g, " ")}${c.no ? " · " + c.no : ""}`;
+
+    // Vascular Mind-Map chain inside preview modal
+    const hpChain = document.getElementById("hpChain");
+    const tr = V ? V.traceToRoot(c.la) : null;
+    if (hpChain && tr && tr.toRoot.length >= 2) {
+      hpChain.innerHTML = renderChainBoxHtml(tr, null, true);
+      hpChain.classList.remove("hidden");
+      hpChain.querySelectorAll("[data-chain-q]").forEach(b => {
+        b.onclick = () => {
+          prevModal.classList.add("hidden");
+          searchInp.value = b.dataset.chainQ;
+          runHomeSearch(true);
+        };
+      });
+      const fb = hpChain.querySelector(".vchain-flip-btn");
+      if (fb) fb.onclick = () => { homeChainRev = !homeChainRev; openPreviewCard(c, matchIdx); };
+    } else if (hpChain) {
+      hpChain.classList.add("hidden");
+      hpChain.innerHTML = "";
+    }
+
+    // Landmark X-Ray info
+    const hpLm = document.getElementById("hpLandmark");
+    const lm = V ? V.findLandmark(c.la) : null;
+    if (hpLm && lm) {
+      hpLm.innerHTML = `<div class="clinical-box-head">📍 Geçit / Üçgen: ${esc(lm.title)}</div><div><strong>Sınırlar:</strong> ${esc(lm.borders)}<br><strong>İçerik:</strong> ${esc(lm.contents)}</div>`;
+      hpLm.classList.remove("hidden");
+    } else if (hpLm) {
+      hpLm.classList.add("hidden");
+    }
+
+    // Cross-modal jumps (Kadavra / Şema / Not for same Latin name)
+    const hpModes = document.getElementById("hpModes");
+    if (hpModes) {
+      const kMe = normSearch(c.la);
+      const sameOther = cards.filter(x => x.id !== c.id && normSearch(x.la) === kMe).slice(0, 6);
+      hpModes.innerHTML = sameOther.map(x => {
+        const xm = getModalityHome(x);
+        const tag = xm === "kadavra" ? "🔬 Kadavrada Gör" : xm === "note" ? "📝 Notunu Gör" : xm === "radyoloji" ? "🩻 MRI/CT" : "📐 Şemada Gör";
+        return `<button type="button" class="box-chip" data-jump-cid="${esc(x.id)}">${tag} (S.${x.pg})</button>`;
+      }).join("");
+      hpModes.querySelectorAll("[data-jump-cid]").forEach(b => {
+        b.onclick = () => {
+          const tgt = cards.find(x => x.id === b.dataset.jumpCid);
+          if (tgt) openPreviewCard(tgt, previewMatchIdx);
+        };
+      });
+    }
 
     const clin = noteLookup(c.la);
     const clinBox = document.getElementById("hpClin");
@@ -405,6 +579,11 @@
         grp.forEach(term => out.add(term));
       }
     }
+    if (V) {
+      for (const tr of V.findClinicalTriggers(q)) {
+        out.add(normSearch(tr.target));
+      }
+    }
     return Array.from(out);
   }
 
@@ -414,11 +593,37 @@
     const q = normSearch(rawQ);
     clearBtn.classList.toggle("hidden", !rawQ);
 
+    const chainWrap = document.getElementById("homeSearchChainWrap");
+
     if (q.length < 2) {
       resWrap.classList.add("hidden");
       resGrid.innerHTML = "";
+      if (chainWrap) { chainWrap.classList.add("hidden"); chainWrap.innerHTML = ""; }
       currentSearchMatches = [];
       return;
+    }
+
+    // Vascular / Airway / Biliary Mind-Map Trace Banner
+    if (chainWrap && V) {
+      const nid = V.resolveNodeId(rawQ);
+      const tr = nid ? V.traceToRoot(nid) : null;
+      if (tr && tr.toRoot.length >= 1) {
+        const clinTrigs = V.findClinicalTriggers(rawQ);
+        const trigHint = clinTrigs.length ? `${clinTrigs[0].label} — ` : "";
+        chainWrap.innerHTML = renderChainBoxHtml(tr, trigHint ? `${trigHint}${tr.node.label}` : null, false);
+        chainWrap.classList.remove("hidden");
+        chainWrap.querySelectorAll("[data-chain-q]").forEach(btn => {
+          btn.onclick = () => {
+            searchInp.value = btn.dataset.chainQ;
+            runHomeSearch(true);
+          };
+        });
+        const fb = chainWrap.querySelector(".vchain-flip-btn");
+        if (fb) fb.onclick = () => { homeChainRev = !homeChainRev; runHomeSearch(false); };
+      } else {
+        chainWrap.classList.add("hidden");
+        chainWrap.innerHTML = "";
+      }
     }
 
     const scope = scopeSel.value;
@@ -426,7 +631,10 @@
     const hits = [];
 
     for (const c of cards) {
-      if (scope !== "all" && c.k !== scope) continue;
+      if (scope === "p" && c.k !== "p") continue;
+      if (scope === "n" && c.k !== "n") continue;
+      if (scope === "kadavra" && getModalityHome(c) !== "kadavra") continue;
+      if (scope === "atlas" && getModalityHome(c) !== "atlas") continue;
       const nLa = normSearch(c.la);
       const nTi = normSearch(c.ti);
       const nNo = normSearch(c.no);

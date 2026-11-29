@@ -1,7 +1,8 @@
-const CACHE_NAME = "anatomi-atlas-v3";
+const CACHE_NAME = "anatomi-atlas-v4";
 const CORE_ASSETS = [
   "./",
   "index.html",
+  "damar_agaci.html",
   "tum_kartlar.html",
   "el_yazisi_notlar.html",
   "01_cor_et_pericardium.html",
@@ -20,6 +21,7 @@ const CORE_ASSETS = [
   "styles.css",
   "cards_data.js",
   "clinical_notes.js",
+  "vascular_tree.js",
   "srs_sync.js",
   "app.js",
   "manifest.webmanifest",

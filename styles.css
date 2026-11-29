@@ -2112,4 +2112,490 @@ button.menu-item.bad:hover {
   padding-top: max(10px, env(safe-area-inset-top));
 }
 
+/* ---------- Vascular Tree, Mind-Map Chain, Planner & Word Blocks ---------- */
+.hero-btn.tree {
+  background: linear-gradient(135deg, rgba(46, 160, 67, 0.24), rgba(56, 139, 253, 0.22));
+  border-color: rgba(63, 185, 80, 0.6);
+  color: #a6f3b0;
+}
+
+.planner-strip {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.planner-countdown {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.planner-countdown input[type="date"] {
+  min-height: 34px;
+  padding: 4px 8px;
+  font-size: 14px;
+  border-radius: 8px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+
+.weak-heatmap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.weak-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 99px;
+  font-size: 12px;
+  background: rgba(248, 81, 73, 0.12);
+  border: 1px solid rgba(248, 81, 73, 0.4);
+  color: #ffa198;
+  text-decoration: none;
+  touch-action: manipulation;
+}
+.weak-pill:hover {
+  background: rgba(248, 81, 73, 0.22);
+}
+
+.vchain-card {
+  background: rgba(22, 27, 34, 0.96);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.vchain-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--text);
+}
+
+.vchain-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.vchain-node {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 34px;
+  padding: 5px 10px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  font-weight: 600;
+  border: 1px solid var(--border);
+  background: var(--surface2);
+  color: var(--text);
+  touch-action: manipulation;
+}
+.vchain-node.arter {
+  border-color: rgba(248, 81, 73, 0.5);
+  background: rgba(248, 81, 73, 0.12);
+}
+.vchain-node.ven {
+  border-color: rgba(88, 166, 255, 0.5);
+  background: rgba(56, 139, 253, 0.14);
+}
+.vchain-node.portal {
+  border-color: rgba(163, 113, 247, 0.55);
+  background: rgba(137, 87, 229, 0.16);
+}
+.vchain-node.other {
+  border-color: rgba(46, 160, 67, 0.5);
+  background: rgba(46, 160, 67, 0.12);
+}
+.vchain-node.current {
+  border-width: 2px;
+  border-color: #ffffff;
+  box-shadow: 0 0 0 2px rgba(63, 185, 80, 0.38);
+  color: #ffffff;
+}
+.vchain-node small {
+  font-size: 10.5px;
+  opacity: 0.85;
+  font-weight: 700;
+}
+
+.vchain-arr {
+  color: var(--muted);
+  font-weight: 800;
+  font-size: 13px;
+}
+
+.vchain-slot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 34px;
+  border: 2px dashed var(--accent);
+  border-radius: 9px;
+  color: var(--accent);
+  font-weight: 800;
+}
+
+.vchain-alt {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.vmini-chip {
+  min-height: 28px;
+  padding: 3px 9px;
+  border-radius: 99px;
+  font-size: 11.5px;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  color: var(--text);
+  touch-action: manipulation;
+}
+.vmini-chip:hover {
+  border-color: var(--accent);
+}
+
+/* Word Blocks Mobile Mode */
+.seg-btn.blocks.active {
+  background: rgba(137, 87, 229, 0.28);
+  color: #d2a8ff;
+}
+
+.word-blocks-wrap {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.wb-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #d2a8ff;
+}
+
+.wb-selected {
+  min-height: 46px;
+  padding: 8px;
+  border-radius: 10px;
+  border: 2px dashed var(--border);
+  background: var(--surface);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.wb-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.wb-tile {
+  min-height: 38px;
+  padding: 6px 11px;
+  border-radius: 9px;
+  font-size: 14px;
+  font-weight: 600;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  color: var(--text);
+  touch-action: manipulation;
+}
+.wb-tile.picked {
+  background: rgba(56, 139, 253, 0.22);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+.wb-tile:disabled {
+  opacity: 0.32;
+}
+
+/* Dedicated Vascular Tree Page (damar_agaci.html) */
+.tree-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+}
+
+.tree-toolbar input[type="search"] {
+  width: 100%;
+  min-height: 42px;
+  font-size: 16px;
+  padding: 8px 34px 8px 12px;
+  border-radius: 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+
+.tree-tabs {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 8px 0 2px;
+  scrollbar-width: none;
+}
+.tree-tabs::-webkit-scrollbar { display: none; }
+.tree-tabs .home-tab { flex-shrink: 0; font-size: 13px; padding: 7px 12px; }
+
+.tree-main {
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 12px 14px max(28px, env(safe-area-inset-bottom));
+}
+
+.tree-layout {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+}
+@media (min-width: 920px) {
+  .tree-layout {
+    grid-template-columns: 1.15fr 0.85fr;
+    align-items: start;
+  }
+  .tree-detail-pane {
+    position: sticky;
+    top: 12px;
+    max-height: calc(100vh - 24px);
+    overflow-y: auto;
+  }
+}
+
+.tree-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tree-canvas {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 10px;
+  overflow-x: auto;
+}
+
+.tnode-wrap {
+  display: flex;
+  flex-direction: column;
+}
+
+.tnode-kids {
+  margin-left: 16px;
+  padding-left: 10px;
+  border-left: 1px dashed rgba(139, 148, 158, 0.35);
+}
+
+.tnode-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 3px 0;
+}
+
+.tnode-toggle {
+  min-width: 28px;
+  min-height: 30px;
+  padding: 0;
+  border-radius: 6px;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--muted);
+  font-size: 14px;
+}
+.tnode-toggle:hover { background: var(--surface2); }
+
+.tnode-dot {
+  width: 28px;
+  text-align: center;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.tnode-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface2);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  touch-action: manipulation;
+}
+.tnode-row.arter .tnode-btn { border-left: 3px solid #f85149; }
+.tnode-row.ven .tnode-btn { border-left: 3px solid #58a6ff; }
+.tnode-row.portal .tnode-btn { border-left: 3px solid #a371f7; }
+.tnode-row.other .tnode-btn { border-left: 3px solid #3fb950; }
+.tnode-row.in-path .tnode-btn { background: rgba(56, 139, 253, 0.16); border-color: rgba(88, 166, 255, 0.6); }
+.tnode-row.active .tnode-btn {
+  background: rgba(46, 160, 67, 0.24);
+  border-color: var(--green);
+  color: #ffffff;
+}
+.tnode-cnt {
+  font-size: 11px;
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.tree-detail-pane {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px;
+}
+
+.tree-empty {
+  color: var(--muted);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.td-subblock {
+  margin-top: 12px;
+}
+
+.td-subhead {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--muted);
+  text-transform: uppercase;
+  margin-bottom: 6px;
+}
+
+.td-comp-box {
+  background: rgba(56, 139, 253, 0.1);
+  border: 1px solid rgba(88, 166, 255, 0.35);
+  border-radius: 9px;
+  padding: 8px 10px;
+  font-size: 13px;
+  margin-top: 6px;
+}
+
+.td-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.td-anast-item {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 12.5px;
+  margin-bottom: 6px;
+}
+
+.td-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(135px, 1fr));
+  gap: 8px;
+}
+
+.td-img-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  border-radius: 9px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  text-align: left;
+  color: var(--text);
+  touch-action: manipulation;
+}
+.td-img-card:hover { border-color: var(--accent); }
+.td-img-meta { font-size: 11px; color: var(--muted); font-weight: 700; }
+.td-img-la { font-size: 12px; font-weight: 600; color: var(--green); }
+
+.anast-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 12px;
+}
+
+.anast-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px;
+  font-size: 13px;
+}
+.anast-card h3 { margin: 0 0 6px; font-size: 15px; color: #a6f3b0; }
+
+.quiz-box {
+  max-width: 760px;
+  margin: 0 auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 16px;
+}
+
+.quiz-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.quiz-opt {
+  min-height: 40px;
+  padding: 7px 13px;
+  border-radius: 10px;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  touch-action: manipulation;
+}
+.quiz-opt:hover:not(:disabled) { border-color: var(--accent); }
+.quiz-opt.used { opacity: 0.32; }
+
 

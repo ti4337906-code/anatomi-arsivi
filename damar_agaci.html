@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0d1117">
+<title>Damar Ağacı &amp; Dal Mantığı — Anatomi Atlas</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="app-header">
+  <div class="header-top">
+    <div class="title-grp">
+      <a class="back-link" href="index.html">← Ana Sayfa</a>
+      <h1>🌿 Damar Ağacı &amp; Dal Mantığı</h1>
+    </div>
+    <div class="header-actions">
+      <a class="back-link" href="tum_kartlar.html">📚 Tüm Kartlar</a>
+    </div>
+  </div>
+  <div class="tree-toolbar">
+    <div class="home-search-input-wrap" style="flex:1; min-width:210px;">
+      <input type="search" id="treeSearchInp" placeholder="🔎 Damar ara (ör. arteria radialis, vena basilica, portae)..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+      <button type="button" class="home-search-clear hidden" id="treeSearchClear" aria-label="Temizle">✕</button>
+    </div>
+    <button type="button" class="sm" id="treeExpandAllBtn">Tümünü Aç</button>
+    <button type="button" class="sm" id="treeCollapseBtn">Daralt</button>
+  </div>
+  <div class="tree-tabs" id="treeTabs">
+    <button type="button" class="home-tab active" data-mode="arter">🔴 Arter Ağacı (Aorta Ascendens)</button>
+    <button type="button" class="home-tab" data-mode="ven">🔵 Ven Ağacı (VCS · VCI · Portal)</button>
+    <button type="button" class="home-tab" data-mode="other">🌬️ Solunum &amp; Safra</button>
+    <button type="button" class="home-tab" data-mode="anast">🔁 Anastomozlar</button>
+    <button type="button" class="home-tab" data-mode="landmark">📍 Geçit &amp; Üçgenler</button>
+    <button type="button" class="home-tab" data-mode="quiz">🎯 Dal Sıralama Testi</button>
+  </div>
+</header>
+
+<main class="tree-main">
+  <section id="treeExploreView" class="tree-layout">
+    <div class="tree-pane">
+      <div id="treeChainBanner" class="vchain-card hidden"></div>
+      <div id="treeCanvas" class="tree-canvas"></div>
+    </div>
+
+    <aside class="tree-detail-pane" id="treeDetailPane">
+      <div id="treeDetailEmpty" class="tree-empty">
+        <h3>Bir damar seçin</h3>
+        <p>Soldaki ağaçtan herhangi bir damara dokunun ya da arama kutusuna örn. <strong>arteria radialis</strong> yazın: <strong>aorta ascendens</strong>'e veya <strong>vena cava superior/inferior</strong>'a kadar tüm zinciri ve ayrı ayrı görsellerini burada görün.</p>
+      </div>
+      <div id="treeDetailBody" class="hidden"></div>
+    </aside>
+  </section>
+
+  <section id="treeAnastView" class="hidden"></section>
+  <section id="treeLandmarkView" class="hidden"></section>
+  <section id="treeQuizView" class="hidden"></section>
+</main>
+
+<div class="dialog-backdrop hidden" id="treeImgModal" role="dialog" aria-modal="true">
+  <div class="info-dialog-card" style="max-width:680px;">
+    <div class="info-dialog-head">
+      <h3 id="tmTitle" style="font-size:15px;">Görsel Önizleme</h3>
+      <button type="button" class="sm" id="tmCloseBtn">Kapat ✕</button>
+    </div>
+    <div class="info-dialog-body">
+      <div class="preview-stage">
+        <div class="preview-box" id="tmBox">
+          <img id="tmImg" src="" alt="">
+          <div id="tmSvg" style="position:absolute; inset:0; pointer-events:none;"></div>
+        </div>
+      </div>
+      <div id="tmLatin" style="font-size:18px; font-weight:800; color:var(--green);"></div>
+      <div id="tmSub" style="font-size:12px; color:var(--muted);"></div>
+      <div style="display:flex; gap:8px; justify-content:space-between; align-items:center; flex-wrap:wrap;">
+        <button type="button" class="sm" id="tmFilterVesselsBtn">🌿 Bu Yapıyı Ağaçta Aç</button>
+        <a class="hero-btn primary" id="tmStudyLink" href="#" style="min-height:40px; padding:8px 14px; font-size:13px;">Bu Kartla Çalış →</a>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="cards_data.js"></script>
+<script src="clinical_notes.js"></script>
+<script src="vascular_tree.js"></script>
+<script>
+(function () {
+  "use strict";
+  const V = window.ANAT_VASCULAR;
+  const CARDS = window.ANATOMI_CARDS || [];
+  const CLINICAL_NOTES = window.ANATOMI_CLINICAL_NOTES || {};
+  const CARD_INDEX = V.buildCardIndex(CARDS);
+
+  const esc = s => String(s || "").replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+  const $ = id => document.getElementById(id);
+
+  function getModality(c) {
+    if (!c) return "atlas";
+    if (c.k === "n") return "note";
+    const ti = (c.ti || "").toLowerCase();
+    if (/\b(mri|radiograph|ct\b|angiograph|tomograph|echocardi)/.test(ti)) return "radyoloji";
+    const boxes = c.boxes || [];
+    const smallCnt = boxes.filter(b => (b[2] - b[0]) < 48 && (b[3] - b[1]) < 42).length;
+    if (ti.includes("dissect") || ti.includes("kadavra") || (boxes.length > 0 && smallCnt / boxes.length < 0.35)) return "kadavra";
+    return "atlas";
+  }
+
+  function modTag(m) {
+    if (m === "note") return "📝 Not";
+    if (m === "kadavra") return "🔬 Kadavra";
+    if (m === "radyoloji") return "🩻 MRI/CT";
+    return "📐 Şema";
+  }
+
+  function buildHighlightSvg(c, color = "#2ea043", sw = 3.5) {
+    if (!c || !c.sz) return "";
+    const [w, h] = c.sz;
+    const boxes = c.boxes || [];
+    const t = c.tidx || 0;
+    let inner = "";
+    const ob = c.k === "p" && c.obb && c.obb[t];
+    if (ob) {
+      const [cx, cy, rw, rh, deg] = ob;
+      const rx = Math.min(8, Math.round(Math.min(rw, rh) * 0.22));
+      inner = `<rect x="${(-rw / 2).toFixed(1)}" y="${(-rh / 2).toFixed(1)}" width="${rw}" height="${rh}" rx="${rx}" ry="${rx}" transform="translate(${cx} ${cy}) rotate(${deg})" fill="${color}" fill-opacity="0.16" stroke="${color}" stroke-width="${sw}" vector-effect="non-scaling-stroke"/>`;
+    } else if (boxes[t]) {
+      const [x1, y1, x2, y2] = boxes[t];
+      inner = `<rect x="${x1}" y="${y1}" width="${Math.max(4, x2 - x1)}" height="${Math.max(4, y2 - y1)}" rx="4" fill="${color}" fill-opacity="0.16" stroke="${color}" stroke-width="${sw}" vector-effect="non-scaling-stroke"/>`;
+    }
+    return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">${inner}</svg>`;
+  }
+
+  function clinicalLookup(la) {
+    const raw = (la || "").toLowerCase().replace(/[’'`]/g, "").replace(/\([^)]*\)/g, " ").replace(/[-–—]/g, " ").replace(/\s+/g, " ").trim();
+    if (CLINICAL_NOTES[raw]) return CLINICAL_NOTES[raw];
+    const ns = raw.replace(/\b(dextra|dexter|dextrum|dextri|dextro|sinistra|sinister|sinistrum|sinistri|sinistro)\b/g, "").replace(/\s+/g, " ").trim();
+    return CLINICAL_NOTES[ns] || "";
+  }
+
+  let activeMode = "arter";
+  let selectedId = "aorta ascendens";
+  let reverseDir = true; // true = selected -> aorta ascendens / VCS / VCI
+  const expanded = new Set([
+    "aorta ascendens", "arcus aortae", "aorta thoracica", "aorta abdominalis",
+    "truncus brachiocephalicus", "arteria subclavia", "arteria axillaris", "arteria brachialis",
+    "truncus coeliacus", "arteria mesenterica superior", "arteria mesenterica inferior",
+    "arteria iliaca communis", "arteria iliaca externa", "arteria femoralis", "arteria poplitea",
+    "vena cava superior", "vena cava inferior", "vena brachiocephalica", "vena subclavia",
+    "vena axillaris", "vena portae hepatis", "venae hepaticae", "vena iliaca communis",
+    "vena iliaca externa", "vena femoralis", "sinus coronarius", "cavitas nasi", "hepar"
+  ]);
+
+  const ROOTS_BY_MODE = {
+    arter: ["aorta ascendens", "truncus pulmonalis"],
+    ven: ["vena cava superior", "vena cava inferior", "sinus coronarius", "venae pulmonales"],
+    other: ["cavitas nasi", "hepar"]
+  };
+
+  function getSysClass(node) {
+    if (!node) return "arter";
+    if (node.sys === "portal") return "portal";
+    if (node.sys === "ven") return "ven";
+    if (node.sys === "pulm") return node.id.startsWith("vena") || node.id === "atrium sinistrum" ? "ven" : "arter";
+    if (node.sys === "airway" || node.sys === "biliary") return "other";
+    return "arter";
+  }
+
+  function renderTreeBranch(nodeId, depth = 0, seen = new Set(), hlSet = new Set()) {
+    if (seen.has(nodeId) || depth > 8) return "";
+    const node = V.NODE_MAP.get(nodeId);
+    if (!node) return "";
+    seen.add(nodeId);
+
+    const childrenIds = (V.CHILDREN_MAP.get(nodeId) || []).filter(cid => {
+      if (cid === nodeId) return false;
+      const cn = V.NODE_MAP.get(cid);
+      if (!cn) return false;
+      if (activeMode === "arter" && cn.sys !== "arter" && cn.sys !== "pulm") return false;
+      if (activeMode === "ven" && cn.sys !== "ven" && cn.sys !== "portal" && cn.sys !== "pulm") return false;
+      if (activeMode === "other" && cn.sys !== "airway" && cn.sys !== "biliary") return false;
+      // Only follow primary parent to prevent huge duplicate subtrees in tree layout
+      return !cn.up.length || cn.up[0] === nodeId || (cn.id === "vena portae hepatis" && nodeId === "venae hepaticae");
+    });
+
+    const isExp = expanded.has(nodeId) || hlSet.has(nodeId);
+    const isSel = selectedId === nodeId;
+    const isPath = hlSet.has(nodeId);
+    const cardCount = (CARD_INDEX.get(nodeId) || []).length;
+    const sysCls = getSysClass(node);
+
+    let kidsHtml = "";
+    if (childrenIds.length && isExp) {
+      kidsHtml = `<div class="tnode-kids">${childrenIds.map(cid => renderTreeBranch(cid, depth + 1, new Set(seen), hlSet)).join("")}</div>`;
+    }
+
+    const toggleBtn = childrenIds.length
+      ? `<button type="button" class="tnode-toggle" data-tog="${esc(nodeId)}" aria-label="Dalları aç/kapat">${isExp ? "▾" : "▸"}</button>`
+      : `<span class="tnode-dot">•</span>`;
+
+    return `
+      <div class="tnode-wrap">
+        <div class="tnode-row ${sysCls} ${isSel ? "active" : ""} ${isPath ? "in-path" : ""}">
+          ${toggleBtn}
+          <button type="button" class="tnode-btn" data-nid="${esc(nodeId)}">
+            <span class="tnode-name">${esc(node.label)}</span>
+            ${cardCount ? `<span class="tnode-cnt">${cardCount}🖼️</span>` : ""}
+          </button>
+        </div>
+        ${kidsHtml}
+      </div>
+    `;
+  }
+
+  function renderChainStripHtml(trace) {
+    if (!trace || !trace.toRoot.length) return "";
+    const list = reverseDir ? trace.toRoot : trace.fromRoot;
+    const arrow = reverseDir ? "➔" : "➔";
+    const sys = trace.node.sys;
+    const rootHint = sys === "arter"
+      ? (reverseDir ? "Köke Gidiş (Aorta Ascendens'e)" : "Aorta Ascendens'ten Dağılım")
+      : (sys === "ven" || sys === "portal")
+        ? (reverseDir ? "Dökülme Yolu (VCS / VCI / Kalbe)" : "Kalpten / Ana Kökten Geriye")
+        : "Anatomik Akış Yolu";
+
+    const nodesHtml = list.map((n, i) => {
+      const cnt = (CARD_INDEX.get(n.id) || []).length;
+      const isCur = n.id === trace.node.id;
+      const sep = i < list.length - 1 ? `<span class="vchain-arr">${arrow}</span>` : "";
+      return `<button type="button" class="vchain-node ${getSysClass(n)} ${isCur ? "current" : ""}" data-nid="${esc(n.id)}">
+        <span>${esc(n.label)}</span>
+        ${cnt ? `<small>${cnt}🖼️${n.id === trace.node.id ? "" : ""}</small>` : ""}
+      </button>${sep}`;
+    }).join("");
+
+    const altHtml = trace.altParents.length
+      ? `<div class="vchain-alt">Alternatif / Diğer Taraf Kökeni: ${trace.altParents.map(ap => `<button type="button" class="vmini-chip" data-nid="${esc(ap.id)}">${esc(ap.label)}</button>`).join(" ")}</div>`
+      : "";
+
+    return `
+      <div class="vchain-head">
+        <strong>🧠 ${rootHint}</strong>
+        <button type="button" class="sm" id="flipChainDirBtn">⇅ Yönü Çevir</button>
+      </div>
+      <div class="vchain-strip">${nodesHtml}</div>
+      ${altHtml}
+    `;
+  }
+
+  function renderDetail(nodeId) {
+    const trace = V.traceToRoot(nodeId);
+    if (!trace) return;
+    selectedId = trace.node.id;
+
+    // Update top chain banner too
+    const banner = $("treeChainBanner");
+    banner.innerHTML = renderChainStripHtml(trace);
+    banner.classList.remove("hidden");
+    banner.querySelectorAll("[data-nid]").forEach(b => {
+      b.onclick = () => selectNode(b.dataset.nid, true);
+    });
+    const flipBtn = $("flipChainDirBtn");
+    if (flipBtn) {
+      flipBtn.onclick = () => {
+        reverseDir = !reverseDir;
+        renderDetail(selectedId);
+      };
+    }
+
+    $("treeDetailEmpty").classList.add("hidden");
+    const body = $("treeDetailBody");
+    body.classList.remove("hidden");
+
+    const n = trace.node;
+    const cards = CARD_INDEX.get(n.id) || [];
+    const clin = clinicalLookup(n.label);
+    const parentChips = n.up.map(pid => V.NODE_MAP.get(pid)).filter(Boolean);
+
+    const childrenHtml = trace.children.length
+      ? `<div class="td-subblock">
+          <div class="td-subhead">🌿 Verdiği Dallar / Katılanlar (${trace.children.length})</div>
+          <div class="td-chips">${trace.children.map(ch => {
+            const cc = (CARD_INDEX.get(ch.id) || []).length;
+            return `<button type="button" class="vmini-chip" data-nid="${esc(ch.id)}">${esc(ch.label)}${cc ? ` (${cc})` : ""}</button>`;
+          }).join("")}</div>
+        </div>`
+      : "";
+
+    const parentsHtml = parentChips.length
+      ? `<div class="td-subblock">
+          <div class="td-subhead">${n.sys === "arter" ? "⬆️ Çıktığı Ana Damar" : "⬆️ Döküldüğü Ana Damar"}</div>
+          <div class="td-chips">${parentChips.map(p => `<button type="button" class="vmini-chip" data-nid="${esc(p.id)}">${esc(p.label)}</button>`).join("")}</div>
+        </div>`
+      : "";
+
+    const anastHtml = trace.anastomoses.length
+      ? `<div class="td-subblock">
+          <div class="td-subhead">🔁 Anastomoz &amp; Kollateral</div>
+          ${trace.anastomoses.map(a => `<div class="td-anast-item"><strong>${esc(a.title)}</strong><div>${esc(a.desc)}</div></div>`).join("")}
+        </div>`
+      : "";
+
+    const lmHtml = trace.landmark
+      ? `<div class="td-subblock">
+          <div class="td-subhead">📍 Geçit / Üçgen Komşuluğu</div>
+          <div class="td-anast-item"><strong>${esc(trace.landmark.title)}</strong><div>Sınırlar: ${esc(trace.landmark.borders)}</div><div>İçerik: ${esc(trace.landmark.contents)}</div></div>
+        </div>`
+      : "";
+
+    // Group cards by modality so kadavra vs şema vs not stay crystal clear
+    const cardsHtml = cards.length
+      ? `<div class="td-subblock">
+          <div class="td-subhead">🖼️ Setteki Görseller (${cards.length} eşleşme)</div>
+          <div class="td-gallery">${cards.map((c, idx) => {
+            const m = getModality(c);
+            const [w, h] = c.sz || [600, 600];
+            return `<button type="button" class="td-img-card" data-cidx="${idx}">
+              <div class="g-thumb-stage" style="height:105px;">
+                <div class="g-thumb-box">
+                  <img loading="lazy" width="${w}" height="${h}" src="media/${esc(c.im)}" alt="${esc(c.la)}">
+                  ${buildHighlightSvg(c, "#2ea043", 3.5)}
+                </div>
+              </div>
+              <div class="td-img-meta">${modTag(m)} · S.${c.pg}</div>
+              <div class="td-img-la">${esc(c.la)}</div>
+            </button>`;
+          }).join("")}</div>
+        </div>`
+      : `<div class="td-subblock" style="color:var(--muted); font-size:12.5px;">Bu düğüm için doğrudan birebir görsel etiketi yok (ana/alt basamaklarına tıklayarak görselleri görebilirsiniz).</div>`;
+
+    body.innerHTML = `
+      <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+        <span class="modality-badge">${esc(n.reg)}</span>
+        <span class="kind-badge ${getSysClass(n) === "ven" ? "note" : "atlas"}">${n.sys === "arter" ? "Arter" : n.sys === "portal" ? "Portal Ven" : n.sys === "ven" ? "Ven" : "Akış"}</span>
+      </div>
+      <h2 style="margin:6px 0 4px; font-size:20px; color:var(--green);">${esc(n.label)}</h2>
+      ${n.no ? `<div style="font-size:13.5px; margin-bottom:6px;">${esc(n.no)}</div>` : ""}
+      ${n.comp ? `<div class="td-comp-box"><strong>🧭 Seyir &amp; Komşuluk:</strong> ${esc(n.comp)}</div>` : ""}
+      ${clin ? `<div class="clinical-box" style="margin-top:6px;"><div class="clinical-box-head">🏥 Klinik &amp; Sınav Notu</div><div>${esc(clin)}</div></div>` : ""}
+      ${parentsHtml}
+      ${childrenHtml}
+      ${anastHtml}
+      ${lmHtml}
+      ${cardsHtml}
+    `;
+
+    body.querySelectorAll("[data-nid]").forEach(b => {
+      b.onclick = () => selectNode(b.dataset.nid, true);
+    });
+    body.querySelectorAll("[data-cidx]").forEach(b => {
+      b.onclick = () => openImgModal(cards[parseInt(b.dataset.cidx, 10)], n.id);
+    });
+  }
+
+  function openImgModal(c, nodeId) {
+    if (!c) return;
+    const [w, h] = c.sz || [600, 600];
+    $("tmTitle").textContent = `${c.ti} · ${c.sr}`;
+    const img = $("tmImg");
+    img.width = w;
+    img.height = h;
+    img.src = "media/" + c.im;
+    $("tmSvg").innerHTML = buildHighlightSvg(c, "#2ea043", 3.5);
+    $("tmLatin").textContent = c.la + ((c.st || 0) >= 1 ? `  ★×${c.st}` : "");
+    $("tmSub").textContent = `${modTag(getModality(c))} · Sayfa ${c.pg}${c.no ? " · " + c.no : ""}`;
+    const page = c.k === "n" ? "el_yazisi_notlar.html" : "tum_kartlar.html";
+    $("tmStudyLink").href = `${page}?cid=${encodeURIComponent(c.id)}`;
+    $("tmFilterVesselsBtn").onclick = () => {
+      $("treeImgModal").classList.add("hidden");
+      selectNode(nodeId, true);
+    };
+    $("treeImgModal").classList.remove("hidden");
+  }
+  $("tmCloseBtn").onclick = () => $("treeImgModal").classList.add("hidden");
+  $("treeImgModal").addEventListener("click", e => { if (e.target === $("treeImgModal")) $("treeImgModal").classList.add("hidden"); });
+
+  function selectNode(nodeId, autoSwitchTab = false) {
+    const trace = V.traceToRoot(nodeId);
+    if (!trace) return;
+    const n = trace.node;
+    if (autoSwitchTab) {
+      const targetTab = (n.sys === "ven" || n.sys === "portal" || n.id.startsWith("vena") || n.id === "atrium sinistrum")
+        ? "ven"
+        : (n.sys === "airway" || n.sys === "biliary") ? "other" : "arter";
+      if (activeMode !== targetTab) setMode(targetTab, false);
+    }
+    for (const anc of trace.fromRoot) expanded.add(anc.id);
+    selectedId = n.id;
+    renderTree(new Set(trace.toRoot.map(x => x.id)));
+    renderDetail(n.id);
+    const activeEl = $("treeCanvas").querySelector(".tnode-row.active");
+    if (activeEl) activeEl.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+
+  function renderTree(hlSet = new Set()) {
+    const roots = ROOTS_BY_MODE[activeMode] || [];
+    $("treeCanvas").innerHTML = roots.map(rid => renderTreeBranch(rid, 0, new Set(), hlSet)).join("");
+    $("treeCanvas").querySelectorAll("[data-tog]").forEach(btn => {
+      btn.onclick = e => {
+        e.stopPropagation();
+        const id = btn.dataset.tog;
+        if (expanded.has(id)) expanded.delete(id);
+        else expanded.add(id);
+        renderTree(hlSet);
+      };
+    });
+    $("treeCanvas").querySelectorAll("[data-nid]").forEach(btn => {
+      btn.onclick = () => selectNode(btn.dataset.nid, false);
+    });
+  }
+
+  function renderAnastomoses() {
+    $("treeAnastView").innerHTML = `<div class="anast-grid">${V.ANASTOMOSES.map(a => `
+      <div class="anast-card">
+        <h3>🔁 ${esc(a.title)}</h3>
+        <p>${esc(a.desc)}</p>
+        <div class="td-chips">${a.nodes.map(nid => {
+          const nd = V.NODE_MAP.get(nid);
+          const cc = (CARD_INDEX.get(nid) || []).length;
+          return `<button type="button" class="vmini-chip" data-jump-nid="${esc(nid)}">${esc(nd ? nd.label : nid)}${cc ? ` (${cc}🖼️)` : ""}</button>`;
+        }).join("")}</div>
+      </div>
+    `).join("")}</div>`;
+    $("treeAnastView").querySelectorAll("[data-jump-nid]").forEach(b => {
+      b.onclick = () => selectNode(b.dataset.jumpNid, true);
+    });
+  }
+
+  function renderLandmarks() {
+    $("treeLandmarkView").innerHTML = `<div class="anast-grid">${V.LANDMARKS.map(lm => {
+      const lmCards = CARDS.filter(c => V.normKey(c.la).includes(lm.key));
+      return `<div class="anast-card">
+        <h3>📍 ${esc(lm.title)}</h3>
+        <div><strong>Sınırlar:</strong> ${esc(lm.borders)}</div>
+        <div style="margin-top:4px; color:var(--green);"><strong>İçinden Geçenler:</strong> ${esc(lm.contents)}</div>
+        ${lmCards.length ? `<div class="td-chips" style="margin-top:8px;">${lmCards.slice(0, 4).map((c, idx) => `<button type="button" class="vmini-chip" data-lm-key="${esc(lm.key)}" data-lm-idx="${idx}">${modTag(getModality(c))} · S.${c.pg}</button>`).join("")}</div>` : ""}
+      </div>`;
+    }).join("")}</div>`;
+    $("treeLandmarkView").querySelectorAll("[data-lm-key]").forEach(b => {
+      b.onclick = () => {
+        const lmCards = CARDS.filter(c => V.normKey(c.la).includes(b.dataset.lmKey));
+        const c = lmCards[parseInt(b.dataset.lmIdx, 10)];
+        if (c) openImgModal(c, c.la);
+      };
+    });
+  }
+
+  // ---------- Dal Siralama Mini Sinavi ----------
+  let quizTarget = null;
+  let quizExpected = [];
+  let quizPicked = [];
+  let quizOptions = [];
+  let quizPoolMode = "all";
+  let quizScoreOk = 0;
+  let quizScoreAll = 0;
+
+  function pickQuizQuestion() {
+    const candidates = V.NODES.filter(n => {
+      if (quizPoolMode === "arter" && n.sys !== "arter") return false;
+      if (quizPoolMode === "ven" && n.sys !== "ven" && n.sys !== "portal") return false;
+      if (n.sys === "airway" || n.sys === "biliary" || n.sys === "pulm") return false;
+      const tr = V.traceToRoot(n.id);
+      return tr && tr.toRoot.length >= 4;
+    });
+    const pick = candidates[Math.floor(Math.random() * candidates.length)];
+    const tr = V.traceToRoot(pick.id);
+    quizTarget = tr.node;
+    quizExpected = tr.toRoot.slice(1); // from immediate parent -> root (aorta ascendens / VCS / VCI)
+    quizPicked = [];
+
+    const expectedSet = new Set(quizExpected.map(x => x.id));
+    expectedSet.add(quizTarget.id);
+    const distractors = V.NODES.filter(n => n.sys === quizTarget.sys && !expectedSet.has(n.id));
+    const chosenDist = [];
+    while (chosenDist.length < 3 && distractors.length) {
+      const ri = Math.floor(Math.random() * distractors.length);
+      chosenDist.push(distractors.splice(ri, 1)[0]);
+    }
+    quizOptions = quizExpected.concat(chosenDist).map(x => ({ id: x.id, label: x.label }));
+    for (let i = quizOptions.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [quizOptions[i], quizOptions[j]] = [quizOptions[j], quizOptions[i]];
+    }
+    renderQuiz();
+  }
+
+  function renderQuiz() {
+    if (!quizTarget) { pickQuizQuestion(); return; }
+    const isArter = quizTarget.sys === "arter";
+    const goalTxt = isArter
+      ? "aorta ascendens'e kadar sırasıyla çıktığı ana damarları seç:"
+      : "vena cava superior / inferior'a (veya sinus coronarius'a) dökülme sırasını seç:";
+
+    const pickedHtml = `<span class="vchain-node current">${esc(quizTarget.label)}</span>` +
+      quizPicked.map(p => `<span class="vchain-arr">➔</span><span class="vchain-node ${isArter ? "arter" : "ven"}">${esc(p.label)}</span>`).join("") +
+      (quizPicked.length < quizExpected.length ? `<span class="vchain-arr">➔</span><span class="vchain-slot">?</span>` : "");
+
+    const done = quizPicked.length === quizExpected.length;
+    const isRight = done && quizPicked.every((p, i) => p.id === quizExpected[i].id);
+
+    $("treeQuizView").innerHTML = `
+      <div class="quiz-box">
+        <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; align-items:center;">
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" class="sm ${quizPoolMode === "all" ? "primary" : ""}" data-qpool="all">Karma</button>
+            <button type="button" class="sm ${quizPoolMode === "arter" ? "primary" : ""}" data-qpool="arter">Sadece Arterler</button>
+            <button type="button" class="sm ${quizPoolMode === "ven" ? "primary" : ""}" data-qpool="ven">Sadece Venler</button>
+          </div>
+          <span style="font-size:13px; color:var(--muted);">Skor: <strong>${quizScoreOk} / ${quizScoreAll}</strong></span>
+        </div>
+
+        <h3 style="margin:12px 0 4px;">🎯 "${esc(quizTarget.label)}" için ${goalTxt}</h3>
+        <div class="vchain-strip" style="margin:10px 0;">${pickedHtml}</div>
+
+        ${!done ? `<div class="quiz-chips">${quizOptions.map((o, i) => {
+          const used = quizPicked.some(p => p.id === o.id);
+          return `<button type="button" class="quiz-opt ${used ? "used" : ""}" data-qopt="${i}" ${used ? "disabled" : ""}>${esc(o.label)}</button>`;
+        }).join("")}</div>
+        <div style="display:flex; gap:8px; margin-top:10px;">
+          <button type="button" class="sm" id="qUndoBtn" ${!quizPicked.length ? "disabled" : ""}>↩ Son Seçimi Al</button>
+          <button type="button" class="sm" id="qShowAnsBtn">Cevabı Göster</button>
+          <button type="button" class="sm" id="qNextBtn">Yeni Soru →</button>
+        </div>`
+        : `<div class="clinical-box" style="margin-top:10px;">
+            <div class="clinical-box-head">${isRight ? "✓ Harika! Tam Sıra Doğru!" : "✗ Sıralamada Fark Var"}</div>
+            <div><strong>Doğru Zincir:</strong> ${esc(quizTarget.label)} ➔ ${quizExpected.map(x => esc(x.label)).join(" ➔ ")}</div>
+            ${quizTarget.no ? `<div style="margin-top:4px; color:var(--muted);">${esc(quizTarget.no)}</div>` : ""}
+          </div>
+          <div style="display:flex; gap:8px; margin-top:10px;">
+            <button type="button" class="primary" id="qNextBtn">Sonraki Damar →</button>
+            <button type="button" id="qOpenTreeBtn">🌿 Ağaçta &amp; Görsellerde Aç</button>
+          </div>`}
+      </div>
+    `;
+
+    $("treeQuizView").querySelectorAll("[data-qpool]").forEach(b => {
+      b.onclick = () => { quizPoolMode = b.dataset.qpool; pickQuizQuestion(); };
+    });
+    $("treeQuizView").querySelectorAll("[data-qopt]").forEach(b => {
+      b.onclick = () => {
+        const opt = quizOptions[parseInt(b.dataset.qopt, 10)];
+        if (!opt) return;
+        quizPicked.push(opt);
+        if (quizPicked.length === quizExpected.length) {
+          quizScoreAll++;
+          if (quizPicked.every((p, i) => p.id === quizExpected[i].id)) quizScoreOk++;
+        }
+        renderQuiz();
+      };
+    });
+    const undo = $("qUndoBtn");
+    if (undo) undo.onclick = () => { quizPicked.pop(); renderQuiz(); };
+    const showA = $("qShowAnsBtn");
+    if (showA) showA.onclick = () => { quizScoreAll++; quizPicked = quizExpected.slice(); renderQuiz(); };
+    const nxt = $("qNextBtn");
+    if (nxt) nxt.onclick = () => pickQuizQuestion();
+    const openT = $("qOpenTreeBtn");
+    if (openT) openT.onclick = () => selectNode(quizTarget.id, true);
+  }
+
+  function setMode(m, renderNow = true) {
+    activeMode = m;
+    document.querySelectorAll("#treeTabs .home-tab").forEach(b => b.classList.toggle("active", b.dataset.mode === m));
+    const isTree = (m === "arter" || m === "ven" || m === "other");
+    $("treeExploreView").classList.toggle("hidden", !isTree);
+    $("treeAnastView").classList.toggle("hidden", m !== "anast");
+    $("treeLandmarkView").classList.toggle("hidden", m !== "landmark");
+    $("treeQuizView").classList.toggle("hidden", m !== "quiz");
+
+    if (m === "anast") renderAnastomoses();
+    else if (m === "landmark") renderLandmarks();
+    else if (m === "quiz") { if (!quizTarget) pickQuizQuestion(); else renderQuiz(); }
+    else if (renderNow) {
+      const def = m === "ven" ? "vena cava superior" : m === "other" ? "cavitas nasi" : "aorta ascendens";
+      renderTree();
+      renderDetail(def);
+    }
+  }
+
+  document.querySelectorAll("#treeTabs .home-tab").forEach(btn => {
+    btn.onclick = () => setMode(btn.dataset.mode, true);
+  });
+
+  $("treeExpandAllBtn").onclick = () => {
+    V.NODES.forEach(n => expanded.add(n.id));
+    renderTree();
+  };
+  $("treeCollapseBtn").onclick = () => {
+    expanded.clear();
+    ["aorta ascendens", "vena cava superior", "vena cava inferior", "cavitas nasi", "hepar"].forEach(x => expanded.add(x));
+    renderTree();
+  };
+
+  const sInp = $("treeSearchInp");
+  const sClr = $("treeSearchClear");
+  const runSearch = () => {
+    const q = sInp.value.trim();
+    sClr.classList.toggle("hidden", !q);
+    if (q.length < 3) return;
+    const nid = V.resolveNodeId(q);
+    if (nid) selectNode(nid, true);
+  };
+  sInp.addEventListener("input", runSearch);
+  sClr.onclick = () => { sInp.value = ""; sClr.classList.add("hidden"); sInp.focus(); };
+
+  // Handle URL ?q= or ?node=
+  const params = new URLSearchParams(window.location.search);
+  const qParam = params.get("node") || params.get("q");
+  const modeParam = params.get("mode");
+  if (modeParam && ["arter", "ven", "other", "anast", "landmark", "quiz"].includes(modeParam)) {
+    setMode(modeParam, true);
+  } else {
+    setMode("arter", true);
+  }
+  if (qParam) {
+    sInp.value = qParam;
+    sClr.classList.remove("hidden");
+    const nid = V.resolveNodeId(qParam);
+    if (nid) selectNode(nid, true);
+  }
+})();
+</script>
+</body>
+</html>
